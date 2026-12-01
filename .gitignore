@@ -1,3 +1,4 @@
+# Logs
 logs
 *.log
 npm-debug.log*
@@ -6,14 +7,20 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist-ssr
-*.local
-dist
+# Dependencies
+node_modules/
 
+# Build output
+dist/
+dist-ssr/
+
+# Local
+*.local
+
+# Editor / IDE
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
@@ -21,8 +28,7 @@ dist
 *.sln
 *.sw?
 
-mail-vue/node_modules
-mail-vue/dist
-.wrangler
-.venv
+# Project specific
+.wrangler/
+.venv/
 git-tools.js
