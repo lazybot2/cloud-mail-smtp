@@ -121,11 +121,16 @@ const smtpService = {
 				continue;
 			}
 
-			result.push({
+			const item = {
 				filename: attachment.filename || 'attachment',
 				content,
 				mimeType: attachment.mimeType || attachment.contentType || attachment.type || 'application/octet-stream'
-			});
+			};
+			// 正文内嵌图片携带 contentId，透传给 worker-mailer 以生成 Content-ID 头并按 inline 发送。
+			if (attachment.contentId) {
+				item.contentId = String(attachment.contentId).replace(/^<|>$/g, '');
+			}
+			result.push(item);
 		}
 
 		return result;
