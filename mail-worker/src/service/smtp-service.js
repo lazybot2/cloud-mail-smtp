@@ -1,0 +1,166 @@
+import { WorkerMailer } from 'worker-mailer';
+
+/**
+ * SMTP 发件服务，基于 Cloudflare TCP Sockets 实现。
+ * 作为 Resend 额度用尽或未配置 Resend Token 时的发信通道。
+ */
+
+// 单封邮件发送失败时的重试策略：最多尝试 3 次，退避 1s、2s。
+const SEND_MAX_ATTEMPTS = 3;
+const SEND_RETRY_BASE_DELAY_MS = 1000;
+
+const smtpService = {
+
+	// 从系统设置中解析发件域名对应的 SMTP 配置；该域名未配置或未填写 host 时视为未启用。
+	getConfig(settingRow, accountEmail = '') {
+		let domains = settingRow?.smtpDomains || {};
+		if (typeof domains === 'string') {
+			try {
+				domains = JSON.parse(domains || '{}');
+			} catch (e) {
+				domains = {};
+			}
+		}
+		const domain = String(accountEmail).split('@').pop().toLowerCase();
+		const item = domains[domain] || {};
+
+		const host = String(item.host || '').trim();
+		if (!host) {
+			return null;
+		}
+
+		const port = Number(item.port) || 465;
+		const username = String(item.username || '').trim();
+		const password = item.password || '';
+		const config = {
+			host,
+			port,
+			secure: Number(item.secure) === 1,
+			startTls: true,
+			socketTimeoutMs: 20000,
+			responseTimeoutMs: 20000,
+			// 请求成功/失败/延迟回执（DSN），服务商支持时寄回通知邮件；成功回执多数公共邮箱不会发送。
+			dsn: {
+				NOTIFY: { SUCCESS: true, FAILURE: true, DELAY: true }
+			}
+		};
+
+		if (username) {
+			config.credentials = {
+				username,
+				password
+			};
+			// 兼容多数服务商的 PLAIN / LOGIN 认证方式。
+			config.authType = ['plain', 'login'];
+		}
+
+		return config;
+	},
+
+	createMessageId(accountEmail) {
+		const domain = (accountEmail || '').split('@').pop() || 'localhost';
+		return `<${crypto.randomUUID()}@${domain}>`;
+	},
+
+	// 发送单封邮件，附件内容统一转为 base64；返回自建的 Message-ID 供退信匹配。
+	async send(config, params) {
+		const messageId = this.createMessageId(params.accountEmail);
+		const message = {
+			from: { name: params.name, email: params.accountEmail },
+			to: params.receiveEmail.map(email => ({ email })),
+			subject: params.subject,
+			text: params.text,
+			html: params.html
+		};
+
+		if (params.ccEmail?.length > 0) {
+			message.cc = params.ccEmail.map(email => ({ email }));
+		}
+
+		if (params.bccEmail?.length > 0) {
+			message.bcc = params.bccEmail.map(email => ({ email }));
+		}
+
+		// 自建 Message-ID，退信（DSN）通过 Original-Message-ID 对应回本封邮件。
+		message.headers = { 'Message-ID': messageId };
+
+		if (params.sendType === 'reply' && params.messageId) {
+			message.headers['in-reply-to'] = params.messageId;
+			message.headers['references'] = params.messageId;
+		}
+
+		const attachments = await this.toAttachments(params.attachments);
+		if (attachments.length > 0) {
+			message.attachments = attachments;
+		}
+
+		// 失败重试：连接中断、超时、4xx/5xx 响应等均按退避策略重发同一封邮件。
+		let lastError;
+		for (let attempt = 1; attempt <= SEND_MAX_ATTEMPTS; attempt++) {
+			try {
+				await WorkerMailer.send(config, message);
+				return messageId;
+			} catch (error) {
+				lastError = error;
+				if (attempt < SEND_MAX_ATTEMPTS) {
+					const delay = SEND_RETRY_BASE_DELAY_MS * attempt;
+					console.warn(`smtp send failed (attempt ${attempt}/${SEND_MAX_ATTEMPTS}), retry in ${delay}ms:`, error?.message || String(error));
+					await new Promise(resolve => setTimeout(resolve, delay));
+				}
+			}
+		}
+		throw lastError;
+	},
+
+	async toAttachments(attachments = []) {
+		const result = [];
+
+		for (const attachment of attachments) {
+			const content = await this.toBase64(attachment.content);
+			if (!content) {
+				continue;
+			}
+
+			result.push({
+				filename: attachment.filename || 'attachment',
+				content,
+				mimeType: attachment.mimeType || attachment.contentType || attachment.type || 'application/octet-stream'
+			});
+		}
+
+		return result;
+	},
+
+	// 支持 base64 字符串、data URL、ArrayBuffer 与 Uint8Array。
+	async toBase64(content) {
+		if (!content) {
+			return null;
+		}
+
+		if (typeof content === 'string') {
+			const data = content.startsWith('data:')
+				? (content.split(',')[1] || '')
+				: content;
+			return data.replace(/\s+/g, '');
+		}
+
+		let arrayBuffer = content;
+		if (content instanceof Uint8Array) {
+			arrayBuffer = content.buffer.slice(content.byteOffset, content.byteOffset + content.byteLength);
+		}
+
+		if (!(arrayBuffer instanceof ArrayBuffer)) {
+			return null;
+		}
+
+		const bytes = new Uint8Array(arrayBuffer);
+		let binary = '';
+		for (let i = 0; i < bytes.length; i += 0x8000) {
+			binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+		}
+		return btoa(binary);
+	}
+
+};
+
+export default smtpService;
