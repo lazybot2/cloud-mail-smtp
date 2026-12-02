@@ -40,11 +40,15 @@ const smtpService = {
 		// 开启后 from 头与 Message-ID 域名改用配置的发件箱，而不是用户选择的域名邮箱。
 		const senderEmail = String(item.senderEmail || '').trim();
 		const forceSender = Number(item.forceSender) === 1 && !!senderEmail;
+		// 加密模式必须互斥：465 端口用 implicit SSL（secure=true, startTls=false），
+		// 587 端口用 STARTTLS（secure=false, startTls=true）。
+		// 之前 startTls 硬编码 true，导致 465+SSL 连接上又发 STARTTLS，服务器不响应 → Socket timeout。
+		const secure = Number(item.secure) === 1;
 		const config = {
 			host,
 			port,
-			secure: Number(item.secure) === 1,
-			startTls: true,
+			secure,
+			startTls: !secure,
 			socketTimeoutMs: SMTP_SOCKET_TIMEOUT_MS,
 			responseTimeoutMs: SMTP_SOCKET_TIMEOUT_MS,
 			senderEmail,
