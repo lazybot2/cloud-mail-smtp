@@ -414,6 +414,9 @@ const emailService = {
 
 	// 发送入口：公共校验、参数准备、渠道选择和结果汇总。
 	async send(c, params, userId) {
+		const _t0 = Date.now();
+		const _log = (stage, extra = '') => console.log(`[send-trace] ${stage} +${Date.now() - _t0}ms ${extra}`);
+		_log('start', `accountId=${params.accountId} contentLen=${(params.content || '').length} att=${(params.attachments || []).length} manyType=${params.manyType}`);
 		let {
 			accountId, //发送账号id
 			name, //发件人名字
@@ -447,6 +450,7 @@ const emailService = {
 		// 引用正文里的 /proxy?url= 还原成原始外链再发。
 		content = proxyService.restoreHtml(content);
 		let { imageDataList, html } = await attService.toImageUrlHtml(c, content);
+		_log('toImageUrlHtml', `imageDataList=${imageDataList.length} htmlLen=${html.length}`);
 
 		//判断是否关闭发件功能
 		if (send === settingConst.send.CLOSE) {
@@ -523,6 +527,7 @@ const emailService = {
 		const useCloudflareEmail = !!c.env.email;
 		// SMTP 支持按发件域名配置，未单独配置的域名回落到全局默认配置。
 		const smtpConfig = smtpService.getConfig(settingRow, accountRow.email);
+		_log('channel-select', `domain=${domain} resendToken=${!!resendToken} smtp=${smtpConfig ? smtpConfig.host : 'null'} cfEmail=${useCloudflareEmail} allInternal=${allInternal}`);
 
 		//如果接收方存在站外邮箱，又没有发信服务
 		if (!useCloudflareEmail && !resendToken && !smtpConfig && !allInternal) {
@@ -593,12 +598,16 @@ const emailService = {
 		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend（额度用尽自动降级 SMTP），最后 SMTP。
 		let deliveries;
 		if (allInternal) {
+			_log('dispatch', 'channel=internal');
 			deliveries = this.sendInternal(c, context);
 		} else if (useCloudflareEmail) {
+			_log('dispatch', 'channel=cloudflare');
 			deliveries = this.sendCloudflare(c, context);
 		} else if (resendToken) {
+			_log('dispatch', 'channel=resend');
 			deliveries = this.sendResend(c, context);
 		} else {
+			_log('dispatch', `channel=smtp host=${smtpConfig.host}:${smtpConfig.port} forceSender=${smtpConfig.forceSender}`);
 			deliveries = this.sendSmtp(c, context);
 		}
 
@@ -609,11 +618,13 @@ const emailService = {
 		for await (const delivery of deliveries) {
 			if (delivery.error) {
 				sendError = delivery.error.message;
+				_log('delivery-error', sendError);
 				break;
 			}
-
+			_log('delivery-ok', `count=${delivery.emails?.length || 0}`);
 			emailResults.push(...delivery.emails);
 		}
+		_log('done', `results=${emailResults.length} error=${sendError || 'none'}`);
 
 		if (!separate) {
 			if (sendError) throw new BizError(sendError);
@@ -811,9 +822,13 @@ const emailService = {
 			: [sendParams.receiveEmail];
 		for (const receiveEmail of recipientGroups) {
 			let messageId;
+			const _s = Date.now();
 			try {
+				console.log(`[send-trace] smtp-send-start to=${receiveEmail.length} host=${smtpConfig.host}:${smtpConfig.port}`);
 				messageId = await smtpService.send(smtpConfig, { ...sendParams, receiveEmail });
+				console.log(`[send-trace] smtp-send-ok +${Date.now() - _s}ms`);
 			} catch (error) {
+				console.log(`[send-trace] smtp-send-fail +${Date.now() - _s}ms err=${error?.message || String(error)}`);
 				const message = t('smtpSendFail') + (error?.message || String(error));
 				if (!separate) {
 					throw new BizError(message);
@@ -822,7 +837,9 @@ const emailService = {
 				return;
 			}
 			// providerId 落库后，退信（DSN）可按 Message-ID 匹配到这条发件记录。
+			const _s2 = Date.now();
 			const emailResult = await this.saveSentEmail(c, { ...saveParams, receiveEmail, providerId: messageId });
+			console.log(`[send-trace] smtp-save-ok +${Date.now() - _s2}ms`);
 			yield { emails: [emailResult] };
 		}
 	},
