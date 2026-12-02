@@ -157,7 +157,7 @@ cloud-mail
 
 ## 原项目地址
 
-[GitHub](https://github.com/maillab/cloud-mail)。本项目源于maillab/cloud-mail项目的豆包修改版本。如你需要了解更多，请访问原项目地址。
+[maillab/cloud-mail](https://github.com/maillab/cloud-mail)。本项目源于maillab/cloud-mail项目的豆包修改版本。如你需要了解更多，请访问原项目地址。
 
 
 
