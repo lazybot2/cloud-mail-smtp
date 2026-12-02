@@ -112,7 +112,11 @@ app.use('*', async (c, next) => {
 	}
 
 
-	const jwt = c.req.header(constant.TOKEN_HEADER);
+	let jwt = c.req.header(constant.TOKEN_HEADER);
+	// 兼容标准 Authorization: Bearer <token> 格式，前端历史上是直接传 token。
+	if (jwt && /^bearer\s+/i.test(jwt)) {
+		jwt = jwt.replace(/^bearer\s+/i, '').trim();
+	}
 
 	const result = await jwtUtils.verifyToken(c, jwt);
 
