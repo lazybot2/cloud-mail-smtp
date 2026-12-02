@@ -5,9 +5,14 @@ import { WorkerMailer } from 'worker-mailer';
  * 作为 Resend 额度用尽或未配置 Resend Token 时的发信通道。
  */
 
-// 单封邮件发送失败时的重试策略：最多尝试 3 次，退避 1s、2s。
-const SEND_MAX_ATTEMPTS = 3;
+// 单封邮件发送失败时的重试策略：最多 2 次，退避 1s。
+// 单次超时 10s，总耗时上限约 21s，必须小于 Worker 30s 请求限制，
+// 否则连接挂起会被 Worker 强杀，调用方只能看到「超时无返回」。
+const SEND_MAX_ATTEMPTS = 2;
 const SEND_RETRY_BASE_DELAY_MS = 1000;
+const SMTP_SOCKET_TIMEOUT_MS = 10000;
+// 整体发送兜底超时：worker-mailer 若未按预期抛错，确保在 Worker 超时前返回明确错误。
+const SMTP_TOTAL_TIMEOUT_MS = 25000;
 
 const smtpService = {
 
@@ -41,8 +46,8 @@ const smtpService = {
 			port,
 			secure: Number(item.secure) === 1,
 			startTls: true,
-			socketTimeoutMs: 20000,
-			responseTimeoutMs: 20000,
+			socketTimeoutMs: SMTP_SOCKET_TIMEOUT_MS,
+			responseTimeoutMs: SMTP_SOCKET_TIMEOUT_MS,
 			senderEmail,
 			forceSender,
 			// 请求成功/失败/延迟回执（DSN），服务商支持时寄回通知邮件；成功回执多数公共邮箱不会发送。
@@ -103,10 +108,15 @@ const smtpService = {
 		}
 
 		// 失败重试：连接中断、超时、4xx/5xx 响应等均按退避策略重发同一封邮件。
+		// 整体超时兜底：worker-mailer 若未按预期抛错，确保在 Worker 30s 限制前返回明确错误。
+		const withTimeout = (promise, ms) => Promise.race([
+			promise,
+			new Promise((_, reject) => setTimeout(() => reject(new Error(`SMTP send timeout after ${ms}ms`)), ms))
+		]);
 		let lastError;
 		for (let attempt = 1; attempt <= SEND_MAX_ATTEMPTS; attempt++) {
 			try {
-				await WorkerMailer.send(config, message);
+				await withTimeout(WorkerMailer.send(config, message), SMTP_TOTAL_TIMEOUT_MS);
 				return messageId;
 			} catch (error) {
 				lastError = error;
