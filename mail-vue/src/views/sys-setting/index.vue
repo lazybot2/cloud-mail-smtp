@@ -890,6 +890,18 @@ Authorization: &lt;secret&gt;</pre>
             </div>
             <el-switch :active-value="1" :inactive-value="0" v-model="smtp.secure"/>
           </div>
+          <div class="force-path-style">
+            <div class="force-path-style-left">
+              <span>{{ t('smtpForceSender') }}</span>
+              <el-tooltip effect="dark" :content="$t('smtpForceSenderDesc')">
+                <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+              </el-tooltip>
+            </div>
+            <el-switch :active-value="1" :inactive-value="0" v-model="smtp.forceSender"/>
+          </div>
+          <el-input v-if="smtp.forceSender" class="dialog-input" type="text"
+                    :placeholder="t('smtpSenderEmail')" v-model="smtp.senderEmail"
+                    @keyup.enter="saveSmtp"/>
           <div class="s3-button">
             <el-button :loading="clearSmtpLoading" @click="clearSmtp">{{ t('clear') }}</el-button>
             <el-button type="primary" :loading="settingLoading && !clearSmtpLoading" @click="saveSmtp">{{ t('save') }}</el-button>
@@ -1041,7 +1053,9 @@ const smtp = reactive({
   port: 465,
   username: '',
   password: '',
-  secure: 1
+  secure: 1,
+  senderEmail: '',
+  forceSender: 0
 })
 const smtpDomainOptions = computed(() => {
   const domains = (setting.value?.domainList || []).map(item => String(item).replace(/^@/, ''))
@@ -1449,6 +1463,8 @@ function fillSmtpForm(domain) {
   smtp.username = item.username || ''
   smtp.password = ''
   smtp.secure = Number(item.secure) === 0 ? 0 : 1
+  smtp.senderEmail = item.senderEmail || ''
+  smtp.forceSender = Number(item.forceSender) === 1 ? 1 : 0
 }
 
 function resetSmtpForm() {
@@ -1479,7 +1495,9 @@ function saveSmtp() {
     host: smtp.host.trim(),
     port: Number(smtp.port) || 465,
     username: smtp.username,
-    secure: Number(smtp.secure) === 1 ? 1 : 0
+    secure: Number(smtp.secure) === 1 ? 1 : 0,
+    senderEmail: smtp.senderEmail.trim(),
+    forceSender: Number(smtp.forceSender) === 1 ? 1 : 0
   }
   if (smtp.password) item.password = smtp.password
   editSetting({smtpDomains: {[smtp.domain]: item}})

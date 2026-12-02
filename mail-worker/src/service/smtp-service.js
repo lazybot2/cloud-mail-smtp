@@ -32,6 +32,10 @@ const smtpService = {
 		const port = Number(item.port) || 465;
 		const username = String(item.username || '').trim();
 		const password = item.password || '';
+		// 发件人强制覆盖：iCloud/QQ 等服务商只允许用已验证邮箱发件，
+		// 开启后 from 头与 Message-ID 域名改用配置的发件箱，而不是用户选择的域名邮箱。
+		const senderEmail = String(item.senderEmail || '').trim();
+		const forceSender = Number(item.forceSender) === 1 && !!senderEmail;
 		const config = {
 			host,
 			port,
@@ -39,6 +43,8 @@ const smtpService = {
 			startTls: true,
 			socketTimeoutMs: 20000,
 			responseTimeoutMs: 20000,
+			senderEmail,
+			forceSender,
 			// 请求成功/失败/延迟回执（DSN），服务商支持时寄回通知邮件；成功回执多数公共邮箱不会发送。
 			dsn: {
 				NOTIFY: { SUCCESS: true, FAILURE: true, DELAY: true }
@@ -64,9 +70,11 @@ const smtpService = {
 
 	// 发送单封邮件，附件内容统一转为 base64；返回自建的 Message-ID 供退信匹配。
 	async send(config, params) {
-		const messageId = this.createMessageId(params.accountEmail);
+		// forceSender 开启时，from 头与 Message-ID 域名强制使用配置的发件箱邮箱。
+		const senderEmail = config.forceSender ? config.senderEmail : params.accountEmail;
+		const messageId = this.createMessageId(senderEmail);
 		const message = {
-			from: { name: params.name, email: params.accountEmail },
+			from: { name: params.name, email: senderEmail },
 			to: params.receiveEmail.map(email => ({ email })),
 			subject: params.subject,
 			text: params.text,

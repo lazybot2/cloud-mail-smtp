@@ -147,7 +147,9 @@ const settingService = {
 				port: Number.isInteger(port) && port > 0 && port <= 65535 ? port : 465,
 				username: String(item.username || '').trim(),
 				password,
-				secure: Number(item.secure) === 1 ? 1 : 0
+				secure: Number(item.secure) === 1 ? 1 : 0,
+				senderEmail: String(item.senderEmail || '').trim(),
+				forceSender: Number(item.forceSender) === 1 ? 1 : 0
 			};
 		});
 		return merged;
