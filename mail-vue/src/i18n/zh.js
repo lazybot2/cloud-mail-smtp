@@ -196,6 +196,8 @@ const zh = {
     smtpForceSender: '强制使用配置发件箱',
     smtpForceSenderDesc: '开启后 SMTP 发件的 From 头强制使用下方发件箱邮箱，适用于 iCloud/QQ 等只允许已验证邮箱发件的服务商',
     smtpSenderEmail: '发件箱邮箱（From 头）',
+    icloudTip: 'iCloud 建议',
+    icloudTipContent: '建议端口填 587 并关闭 SSL/TLS（STARTTLS 更稳定）；同时开启「强制使用配置发件箱」，填入你的 iCloud 邮箱，否则发件会被拒绝。',
     smtpConfigured: '已配置',
     smtpNotConfigured: '未配置',
     smtpDomainRequired: '请选择域名',

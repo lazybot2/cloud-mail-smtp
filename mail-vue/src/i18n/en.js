@@ -196,6 +196,8 @@ const en = {
     smtpForceSender: 'Force configured sender',
     smtpForceSenderDesc: 'When enabled, SMTP From header is forced to the sender email below, for providers like iCloud/QQ that only allow verified senders',
     smtpSenderEmail: 'Sender email (From header)',
+    icloudTip: 'iCloud Recommendation',
+    icloudTipContent: 'Use port 587 with SSL/TLS off (STARTTLS is more stable); also enable "Force sender" and enter your iCloud email, otherwise sending will be rejected.',
     smtpConfigured: 'Configured',
     smtpNotConfigured: 'Not configured',
     smtpDomainRequired: 'Please select a domain',

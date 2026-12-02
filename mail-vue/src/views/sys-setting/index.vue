@@ -874,6 +874,8 @@ Authorization: &lt;secret&gt;</pre>
           </el-select>
           <el-input class="dialog-input" type="text" :placeholder="t('smtpHost')" v-model="smtp.host"
                     @keyup.enter="saveSmtp"/>
+          <el-alert v-if="isIcloudHost" :title="t('icloudTip')" type="warning" :closable="false"
+                    :description="t('icloudTipContent')" style="margin-bottom: 8px"/>
           <el-input class="dialog-input" type="number" :placeholder="t('smtpPort')" v-model="smtp.port"
                     @keyup.enter="saveSmtp"/>
           <el-input class="dialog-input" type="text" :placeholder="t('smtpUsername')" v-model="smtp.username"
@@ -1072,6 +1074,11 @@ const smtpConfigured = computed(() => {
 const smtpPasswordPlaceholder = computed(() => {
   const password = setting.value?.smtpDomains?.[smtp.domain]?.password
   return password || t('smtpPassword')
+})
+// 当 SMTP 主机是 iCloud (smtp.mail.me.com) 时，提示用 587 端口 + 强制发件箱
+const isIcloudHost = computed(() => {
+  const host = String(smtp.host || '').toLowerCase()
+  return host.includes('mail.me.com')
 })
 const addVerifyCountShow = ref(false)
 const regVerifyCountShow = ref(false)
