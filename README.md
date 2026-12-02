@@ -155,9 +155,9 @@ cloud-mail
 本项目采用 [MIT](LICENSE) 许可证	
 
 
-## 交流
+## 原项目地址
 
-[Telegram](https://t.me/cloud_mail_tg)
+[GitHub](https://github.com/maillab/cloud-mail)。本项目源于maillab/cloud-mail项目的豆包修改版本。如你需要了解更多，请访问原项目地址。
 
 
 
