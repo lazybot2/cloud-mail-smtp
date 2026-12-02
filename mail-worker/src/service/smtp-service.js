@@ -6,12 +6,11 @@ import { WorkerMailer } from 'worker-mailer';
  */
 
 // 单封邮件发送失败时的重试策略：最多 2 次，退避 1s。
-// 单次超时 10s，总耗时上限约 21s，必须小于 Worker 30s 请求限制，
-// 否则连接挂起会被 Worker 强杀，调用方只能看到「超时无返回」。
+// socket 超时 15s，整体兜底 25s（含重试），总耗时小于 Worker 30s 请求限制。
 const SEND_MAX_ATTEMPTS = 2;
 const SEND_RETRY_BASE_DELAY_MS = 1000;
-const SMTP_SOCKET_TIMEOUT_MS = 10000;
-// 整体发送兜底超时：worker-mailer 若未按预期抛错，确保在 Worker 超时前返回明确错误。
+const SMTP_SOCKET_TIMEOUT_MS = 15000;
+// 整体发送兜底超时：含重试的总耗时必须小于 Worker 30s 限制，否则被强杀后调用方只能看到超时无返回。
 const SMTP_TOTAL_TIMEOUT_MS = 25000;
 
 const smtpService = {
@@ -108,26 +107,28 @@ const smtpService = {
 		}
 
 		// 失败重试：连接中断、超时、4xx/5xx 响应等均按退避策略重发同一封邮件。
-		// 整体超时兜底：worker-mailer 若未按预期抛错，确保在 Worker 30s 限制前返回明确错误。
-		const withTimeout = (promise, ms) => Promise.race([
-			promise,
-			new Promise((_, reject) => setTimeout(() => reject(new Error(`SMTP send timeout after ${ms}ms`)), ms))
-		]);
-		let lastError;
-		for (let attempt = 1; attempt <= SEND_MAX_ATTEMPTS; attempt++) {
-			try {
-				await withTimeout(WorkerMailer.send(config, message), SMTP_TOTAL_TIMEOUT_MS);
-				return messageId;
-			} catch (error) {
-				lastError = error;
-				if (attempt < SEND_MAX_ATTEMPTS) {
-					const delay = SEND_RETRY_BASE_DELAY_MS * attempt;
-					console.warn(`smtp send failed (attempt ${attempt}/${SEND_MAX_ATTEMPTS}), retry in ${delay}ms:`, error?.message || String(error));
-					await new Promise(resolve => setTimeout(resolve, delay));
+		// 整体兜底必须包在重试循环外层，否则两次 attempt 各 25s = 50s 会超过 Worker 30s 限制被强杀。
+		const runWithRetries = async () => {
+			let lastError;
+			for (let attempt = 1; attempt <= SEND_MAX_ATTEMPTS; attempt++) {
+				try {
+					await WorkerMailer.send(config, message);
+					return messageId;
+				} catch (error) {
+					lastError = error;
+					if (attempt < SEND_MAX_ATTEMPTS) {
+						const delay = SEND_RETRY_BASE_DELAY_MS * attempt;
+						console.warn(`smtp send failed (attempt ${attempt}/${SEND_MAX_ATTEMPTS}), retry in ${delay}ms:`, error?.message || String(error));
+						await new Promise(resolve => setTimeout(resolve, delay));
+					}
 				}
 			}
-		}
-		throw lastError;
+			throw lastError;
+		};
+		return await Promise.race([
+			runWithRetries(),
+			new Promise((_, reject) => setTimeout(() => reject(new Error(`SMTP send timeout after ${SMTP_TOTAL_TIMEOUT_MS}ms (total)`)), SMTP_TOTAL_TIMEOUT_MS))
+		]);
 	},
 
 	async toAttachments(attachments = []) {
