@@ -1,5 +1,6 @@
 import { parseHTML } from 'linkedom';
 import settingService from './setting-service';
+import emailUtils from '../utils/email-utils';
 
 // 可能带远程图地址的属性；data-* 覆盖懒加载写法。
 const ATTRS = ['src', 'poster', 'background', 'data-src', 'data-original', 'data-lazy-src'];
@@ -20,7 +21,45 @@ const PROXY_IP_PLACEHOLDER = '192.0.2.1';
 const PROXY_LINK_TTL = 3600;
 const PROXY_MAX_REDIRECTS = 5;
 const PROXY_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+// 列表/详情改写只做字符串扫描：媒体标签、background 与含 url( 的 style 才解析属性。
+const MEDIA_TAGS = new Set(['img', 'source', 'video', 'audio', 'track', 'input']);
+const TAG_PATTERN = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
+const STYLE_PATTERN = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi;
+// 注释与脚本内容不参与改写，先占位再还原。
+const PRESERVE_PATTERN = /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
+const TOKEN_PATTERN = /\u0001(\d+)\u0001/g;
+const PRESERVE_TOKEN_PATTERN = /\u0002(\d+)\u0002/g;
 const encoder = new TextEncoder();
+
+// 属性与尺寸正则按名字缓存，避免每封邮件重复编译。
+const ATTR_PATTERNS = new Map();
+const DIMENSION_PATTERNS = new Map();
+
+function attrPattern(name) {
+	let pattern = ATTR_PATTERNS.get(name);
+	if (!pattern) {
+		pattern = new RegExp('(\\s' + name + '\\s*=\\s*)("[^"]*"|\'[^\']*\'|[^\\s"\'=<>`]+)', 'i');
+		ATTR_PATTERNS.set(name, pattern);
+	}
+	return pattern;
+}
+
+function dimensionPattern(name) {
+	let pattern = DIMENSION_PATTERNS.get(name);
+	if (!pattern) {
+		pattern = new RegExp('(?:^|;)\\s*' + name + '\\s*:\\s*([^;]+)', 'i');
+		DIMENSION_PATTERNS.set(name, pattern);
+	}
+	return pattern;
+}
+
+function unquote(value) {
+	if (!value) {
+		return value;
+	}
+	return value[0] === '"' || value[0] === '\'' ? value.slice(1, -1) : value;
+}
 
 const proxyService = {
 
@@ -182,10 +221,18 @@ const proxyService = {
 
 	rewriter(key, r2Domain) {
 		const exp = String(Math.floor(Date.now() / 1000) + PROXY_LINK_TTL);
+		// 同一次查询里 logo、图标等链接大量重复，按原地址去重后只签名一次。
+		const cache = new Map();
 		return raw => {
 			const restored = this.fromProxyPath(raw);
 			const url = restored || (this.shouldProxyUrl(raw, r2Domain) ? this.absoluteUrl(raw) : null);
-			return url ? this.toProxyPath(url, exp, key) : null;
+			if (!url) {
+				return null;
+			}
+			if (!cache.has(url)) {
+				cache.set(url, this.toProxyPath(url, exp, key));
+			}
+			return cache.get(url);
 		};
 	},
 
@@ -210,32 +257,78 @@ const proxyService = {
 		}
 	},
 
-	// 在生成代理链接前移除疑似追踪图：宽或高为 0，或宽高均为 1px 的外链图片。
-	// 检查普通、懒加载和响应式图片来源，也识别已经改写过的代理链接。
-	removeTrackingImages(document, r2Domain) {
-		const isExternal = url => this.fromProxyPath(url) || this.shouldProxyUrl(url, r2Domain);
-		const hasExternalImage = el => ATTRS.some(attr => isExternal(el.getAttribute(attr))) ||
-			el.getAttribute('srcset')?.split(',').some(candidate => isExternal(candidate.trim().split(/\s+/, 1)[0]));
-
-		for (const img of document.querySelectorAll('img')) {
-			const width = this.imageDimension(img, 'width');
-			const height = this.imageDimension(img, 'height');
-			if (width !== 0 && height !== 0 && !(width === 1 && height === 1)) {
-				continue;
-			}
-
-			// picture 的 source 也可能提供外链，命中后一起移除。
-			const picture = img.parentElement?.localName === 'picture' ? img.parentElement : null;
-			if (hasExternalImage(img) || (picture && Array.from(picture.querySelectorAll('source')).some(hasExternalImage))) {
-				(picture || img).remove();
-			}
-		}
+	// 读标签属性的原始值（实体已解码）；属性可带引号或不带。
+	attrValue(tag, name) {
+		const match = tag.match(attrPattern(name));
+		return match ? emailUtils.decodeEntities(unquote(match[2])) : null;
 	},
 
-	// 优先读取内联样式，再回退到对应的 HTML 属性。
-	// 仅识别过滤规则所需的 0 和 1px，其余值返回 undefined。
-	imageDimension(img, name) {
-		const value = (img.style.getPropertyValue(name) || img.getAttribute(name) || '').replace(/\s*!important$/i, '').trim();
+	// 用占位符替换单个属性值，保留原有引号；无需代理时返回原标签。
+	replaceAttr(tag, name, tokenFor) {
+		return tag.replace(attrPattern(name), (match, lead, quoted) => {
+			const quote = quoted[0] === '"' || quoted[0] === '\'' ? quoted[0] : '';
+			const token = tokenFor(emailUtils.decodeEntities(unquote(quoted)));
+			return token ? lead + quote + token + quote : match;
+		});
+	},
+
+	// 整体覆盖属性值，统一使用双引号。
+	setAttr(tag, name, value) {
+		const pattern = attrPattern(name);
+		if (!pattern.test(tag)) {
+			return tag;
+		}
+		return tag.replace(pattern, (match, lead) => lead + '"' + String(value).replace(/"/g, '&quot;') + '"');
+	},
+
+	// srcset 按逗号分段，只改写每段的首个地址，保留 1x/2x 描述符。
+	replaceSrcset(tag, tokenFor) {
+		const srcset = this.attrValue(tag, 'srcset');
+		if (!srcset) {
+			return tag;
+		}
+		const rewritten = srcset.split(',').map(part => {
+			const bits = part.trim().split(/\s+/);
+			const token = tokenFor(bits[0]);
+			if (token) {
+				bits[0] = token;
+			}
+			return bits.join(' ');
+		}).join(', ');
+		return this.setAttr(tag, 'srcset', rewritten);
+	},
+
+	// 改写 CSS 里的 url(...)，一般是背景图。
+	replaceCssUrls(css, tokenFor) {
+		if (!css || !css.includes('url(')) {
+			return css;
+		}
+		return String(css).replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (match, quote, raw) => {
+			const token = tokenFor(emailUtils.decodeEntities(raw));
+			return token ? 'url(' + quote + token + quote + ')' : match;
+		});
+	},
+
+	// 宽或高为 0，或宽高均为 1px 的外链图片判定为追踪像素。
+	isTrackingImage(tag, r2Domain) {
+		const style = this.attrValue(tag, 'style');
+		const width = this.imageDimension(tag, 'width', style);
+		const height = this.imageDimension(tag, 'height', style);
+		if (width !== 0 && height !== 0 && !(width === 1 && height === 1)) {
+			return false;
+		}
+		const isExternal = value => !!value && !!(this.fromProxyPath(value) || this.shouldProxyUrl(value, r2Domain));
+		if (ATTRS.some(attr => isExternal(this.attrValue(tag, attr)))) {
+			return true;
+		}
+		return this.attrValue(tag, 'srcset')?.split(',').some(candidate =>
+			isExternal(candidate.trim().split(/\s+/, 1)[0])) || false;
+	},
+
+	// 内联样式优先，其次同名属性；仅识别过滤规则所需的 0 与 1px。
+	imageDimension(tag, name, style = this.attrValue(tag, 'style')) {
+		const inline = (style || '').match(dimensionPattern(name))?.[1];
+		const value = (inline || this.attrValue(tag, name) || '').replace(/\s*!important$/i, '').trim();
 		if (/^(?:0+(?:\.0+)?|\.0+)(?:px|%)?$/i.test(value)) {
 			return 0;
 		}
@@ -244,36 +337,71 @@ const proxyService = {
 		}
 	},
 
-	// 解析 HTML，把 img/srcset/CSS url 等外链改成带签名的同源代理地址。
+	// 用字符串扫描改写 img/srcset/CSS url 等外链，避免为每封邮件构建 DOM。
 	async applyRewrite(html, rewriteUrl, r2Domain) {
-		const { document } = parseHTML(html);
-		this.removeTrackingImages(document, r2Domain);
-		const updates = [];
-		const rewriteAttr = async (el, attr) => {
-			const path = await rewriteUrl(el.getAttribute(attr));
-			if (path) {
-				el.setAttribute(attr, path);
+		if (!html) {
+			return html;
+		}
+		const slots = [];
+		const tokens = new Map();
+		const tokenFor = raw => {
+			if (!raw) {
+				return null;
 			}
+			const value = String(raw).trim();
+			// 先做同步判定，cid/data/相对地址和本站附件不产生签名请求。
+			if (!value || !(this.fromProxyPath(value) || this.shouldProxyUrl(value, r2Domain))) {
+				return null;
+			}
+			if (!tokens.has(value)) {
+				const slot = { token: '\u0001' + slots.length + '\u0001', raw: value };
+				slot.path = rewriteUrl(value);
+				slots.push(slot);
+				tokens.set(value, slot.token);
+			}
+			return tokens.get(value);
 		};
 
-		document.querySelectorAll('img,source,video,audio,track,input').forEach(el => {
-			ATTRS.forEach(attr => updates.push(rewriteAttr(el, attr)));
-			const srcset = el.getAttribute('srcset');
-			if (srcset) {
-				updates.push(this.rewriteSrcset(srcset, rewriteUrl).then(value => el.setAttribute('srcset', value)));
+		const preserved = [];
+		let out = String(html).replace(PRESERVE_PATTERN, value => {
+			preserved.push(value);
+			return '\u0002' + (preserved.length - 1) + '\u0002';
+		});
+
+		out = out.replace(TAG_PATTERN, (tag, name) => {
+			const lower = name.toLowerCase();
+			const tagLower = tag.toLowerCase();
+			if (lower === 'img' && this.isTrackingImage(tag, r2Domain)) {
+				return '';
 			}
+			if (MEDIA_TAGS.has(lower)) {
+				for (const attr of ATTRS) {
+					if (tagLower.includes(attr)) {
+						tag = this.replaceAttr(tag, attr, tokenFor);
+					}
+				}
+				tag = this.replaceSrcset(tag, tokenFor);
+			} else if (tagLower.includes('background')) {
+				tag = this.replaceAttr(tag, 'background', tokenFor);
+			}
+			if (tagLower.includes('style')) {
+				const style = this.attrValue(tag, 'style');
+				if (style?.includes('url(')) {
+					tag = this.setAttr(tag, 'style', this.replaceCssUrls(style, tokenFor));
+				}
+			}
+			return tag;
 		});
 
-		document.querySelectorAll('[background]').forEach(el => updates.push(rewriteAttr(el, 'background')));
-		document.querySelectorAll('[style]').forEach(el => {
-			updates.push(this.rewriteCssUrls(el.getAttribute('style'), rewriteUrl).then(value => el.setAttribute('style', value)));
-		});
-		document.querySelectorAll('style').forEach(el => {
-			updates.push(this.rewriteCssUrls(el.textContent, rewriteUrl).then(value => { el.textContent = value; }));
-		});
+		out = out.replace(STYLE_PATTERN, (match, open, css, close) =>
+			open + this.replaceCssUrls(css, tokenFor) + close);
 
-		await Promise.all(updates);
-		return document.toString();
+		if (slots.length > 0) {
+			const paths = await Promise.all(slots.map(slot => slot.path));
+			out = out.replace(TOKEN_PATTERN, (match, index) => paths[Number(index)] ?? slots[Number(index)].raw);
+		}
+
+		return out.replace(PRESERVE_TOKEN_PATTERN, (match, index) => preserved[Number(index)]);
 	},
 
 	// 把正文里的 /proxy?url= 还原成原始地址。
@@ -371,19 +499,6 @@ const proxyService = {
 		return !(origin && parsed.origin === origin);
 	},
 
-	// 改写 srcset 里每一段 URL，保留 1x / 2x 等描述符。
-	async rewriteSrcset(srcset, rewriteUrl) {
-		const parts = await Promise.all(String(srcset).split(',').map(async part => {
-			const bits = part.trim().split(/\s+/);
-			const path = await rewriteUrl(bits[0]);
-			if (path) {
-				bits[0] = path;
-			}
-			return bits.join(' ');
-		}));
-		return parts.join(', ');
-	},
-
 	// 还原 srcset 里每一段代理地址。
 	restoreSrcset(srcset) {
 		return String(srcset).split(',').map(part => {
@@ -394,20 +509,6 @@ const proxyService = {
 			}
 			return bits.join(' ');
 		}).join(', ');
-	},
-
-	// 改写 style / <style> 中的 url(...)，一般是背景图。
-	async rewriteCssUrls(css, rewriteUrl) {
-		if (!css) {
-			return css;
-		}
-		const pattern = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
-		const paths = await Promise.all(Array.from(css.matchAll(pattern), match => rewriteUrl(match[2])));
-		let index = 0;
-		return css.replace(pattern, (match, quote) => {
-			const path = paths[index++];
-			return path ? 'url(' + quote + path + quote + ')' : match;
-		});
 	},
 
 	// 还原 CSS url(...) 里的代理地址。

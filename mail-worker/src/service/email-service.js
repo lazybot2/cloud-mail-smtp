@@ -181,8 +181,21 @@ const emailService = {
 	},
 
 	toListText(item) {
-		const raw = emailUtils.formatText(item.text) || emailUtils.htmlToText(item.content);
+		const raw = emailUtils.formatText(item.text) || this.stripHtml(item.content);
 		return raw.replace(/\s+/g, ' ').trim().slice(0, EMAIL_LIST_TEXT_LEN);
+	},
+
+	// 列表摘要只需一段纯文本，用正则去标签，避免为每封邮件构建 DOM。
+	stripHtml(html) {
+		if (!html) {
+			return '';
+		}
+		return emailUtils.decodeEntities(String(html)
+			.replace(/<!--[\s\S]*?-->/g, ' ')
+			.replace(/<(head|style|script|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+			.replace(/<[^>]*>/g, ' '))
+			.replace(/\s+/g, ' ')
+			.trim();
 	},
 
 	applyListText(list) {
