@@ -696,8 +696,9 @@ const emailService = {
 				: await this.sendByResend(resendToken, sendParams);
 		} catch (error) {
 			// Resend 额度/频率超限时自动降级到 SMTP；其他异常保持原有处理方式。
-			if (this.isResendRateLimitError(error)) {
-				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams });
+			const limitType = this.classifyResendRateLimit(error);
+			if (limitType) {
+				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error, limitType });
 				return;
 			}
 			if (!separate) throw error;
@@ -706,8 +707,9 @@ const emailService = {
 		}
 		if (result.error) {
 			// Resend SDK 通过 error 字段返回限流错误（statusCode 429 / rate_limit_exceeded）。
-			if (this.isResendRateLimitError(result.error)) {
-				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams });
+			const limitType = this.classifyResendRateLimit(result.error);
+			if (limitType) {
+				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error: result.error, limitType });
 				return;
 			}
 			yield { error: result.error };
@@ -728,9 +730,9 @@ const emailService = {
 		yield { emails };
 	},
 
-	// Resend 限额/频率超限后的处理：先把发件域名冷却到下个正点，已配置 SMTP 则自动切换，否则返回明确错误。
-	async *resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams }) {
-		await this.markResendCooldown(c, sendParams.accountEmail);
+	// Resend 限额/频率超限后的处理：按类型标记冷却，已配置 SMTP 则自动切换，否则返回明确错误。
+	async *resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error, limitType }) {
+		await this.markResendCooldown(c, sendParams.accountEmail, limitType, error);
 		if (!smtpConfig) {
 			const message = t('resendRateLimitNoSmtp');
 			if (!separate) {
@@ -742,26 +744,37 @@ const emailService = {
 		yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
 	},
 
-	// Resend 超限错误识别：兼容 SDK 返回的 error 对象与抛出的异常。
-	isResendRateLimitError(error) {
-		if (!error) {
-			return false;
+	// Resend 限流类型识别：返回 'burst'（瞬时 429）| 'quota'（日/月配额耗尽）| null（非限流）
+	// Resend 429 响应体：burst 的 message 是频率/窗口相关；quota 的 message 含 daily/monthly/plan。
+	classifyResendRateLimit(error) {
+		if (!error) return null;
+		const isRateLimit = error.statusCode === 429 || error.status === 429
+			|| error.name === 'rate_limit_exceeded'
+			|| /rate.?limit|too many requests|quota exceeded/i.test(error.message || '');
+		if (!isRateLimit) return null;
+		const msg = (error.message || '').toLowerCase();
+		if (/daily|monthly|plan|billing|subscription/.test(msg)) {
+			return 'quota';
 		}
-		if (error.statusCode === 429 || error.status === 429) {
-			return true;
-		}
-		if (error.name === 'rate_limit_exceeded') {
-			return true;
-		}
-		return /rate.?limit|too many requests|daily (email )?(limit|quota)|quota exceeded/i
-			.test(error.message || '');
+		return 'burst';
 	},
 
-	// 冷却截止时间取下一个正点；UTC 与东八区均为整点对齐，恰在整点边界时顺延一小时。
-	resendCooldownDeadline(now = Date.now()) {
-		const hour = 60 * 60 * 1000;
-		const deadline = Math.ceil(now / hour) * hour;
-		return deadline > now ? deadline : deadline + hour;
+	// 冷却截止时间：quota 取下个正点（Resend 日配额按天刷新），burst 固定 10 分钟。
+	// 若 Resend 响应带 retryAfter 头（秒），优先使用。
+	resendCooldownDeadline(limitType, error, now = Date.now()) {
+		// 优先用 Resend 返回的 retryAfter 提示
+		const retry = error?.retryAfter || error?.retry_after || error?.headers?.['retry-after'];
+		if (retry && /^\d+$/.test(String(retry))) {
+			return now + Number(retry) * 1000;
+		}
+		if (limitType === 'quota') {
+			// 日配额耗尽 → 冷却到下个正点（Resend 日配额 UTC 0 点刷新，整点对齐足够接近）
+			const hour = 60 * 60 * 1000;
+			const deadline = Math.ceil(now / hour) * hour;
+			return deadline > now ? deadline : deadline + hour;
+		}
+		// burst：瞬时频率限流 → 冷却 10 分钟，让 SMTP 扛过 burst 窗口
+		return now + 10 * 60 * 1000;
 	},
 
 	// 冷却标记按发件域名记录，KV 过期或读取失败都视为未冷却。
@@ -775,9 +788,9 @@ const emailService = {
 	},
 
 	// 冷却标记只用于减少限流期间的无效请求，写入失败不影响本次降级发送。
-	async markResendCooldown(c, accountEmail) {
+	async markResendCooldown(c, accountEmail, limitType = 'burst', error = null) {
 		const now = Date.now();
-		const deadline = this.resendCooldownDeadline(now);
+		const deadline = this.resendCooldownDeadline(limitType, error, now);
 		const expirationTtl = Math.max(60, Math.ceil((deadline - now) / 1000));
 		try {
 			await c.env.kv.put(kvConst.RESEND_COOLDOWN + emailUtils.getDomain(accountEmail), String(deadline), {
