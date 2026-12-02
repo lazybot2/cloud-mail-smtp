@@ -671,6 +671,11 @@ const emailService = {
 			yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
 			return;
 		}
+		// 该发件域名处于限流冷却期（截止下个正点）时，直接走 SMTP，避免每封信先吃一次 429。
+		if (smtpConfig && await this.isResendCoolingDown(c, sendParams.accountEmail)) {
+			yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
+			return;
+		}
 		let result;
 		try {
 			result = separate
@@ -710,8 +715,9 @@ const emailService = {
 		yield { emails };
 	},
 
-	// Resend 额度用尽后的处理：已配置 SMTP 则自动切换，否则返回明确错误。
+	// Resend 限额/频率超限后的处理：先把发件域名冷却到下个正点，已配置 SMTP 则自动切换，否则返回明确错误。
 	async *resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams }) {
+		await this.markResendCooldown(c, sendParams.accountEmail);
 		if (!smtpConfig) {
 			const message = t('resendRateLimitNoSmtp');
 			if (!separate) {
@@ -736,6 +742,37 @@ const emailService = {
 		}
 		return /rate.?limit|too many requests|daily (email )?(limit|quota)|quota exceeded/i
 			.test(error.message || '');
+	},
+
+	// 冷却截止时间取下一个正点；UTC 与东八区均为整点对齐，恰在整点边界时顺延一小时。
+	resendCooldownDeadline(now = Date.now()) {
+		const hour = 60 * 60 * 1000;
+		const deadline = Math.ceil(now / hour) * hour;
+		return deadline > now ? deadline : deadline + hour;
+	},
+
+	// 冷却标记按发件域名记录，KV 过期或读取失败都视为未冷却。
+	async isResendCoolingDown(c, accountEmail) {
+		try {
+			const deadline = await c.env.kv.get(kvConst.RESEND_COOLDOWN + emailUtils.getDomain(accountEmail));
+			return !!deadline && Number(deadline) > Date.now();
+		} catch (error) {
+			return false;
+		}
+	},
+
+	// 冷却标记只用于减少限流期间的无效请求，写入失败不影响本次降级发送。
+	async markResendCooldown(c, accountEmail) {
+		const now = Date.now();
+		const deadline = this.resendCooldownDeadline(now);
+		const expirationTtl = Math.max(60, Math.ceil((deadline - now) / 1000));
+		try {
+			await c.env.kv.put(kvConst.RESEND_COOLDOWN + emailUtils.getDomain(accountEmail), String(deadline), {
+				expirationTtl
+			});
+		} catch (error) {
+			// 忽略：KV 写入失败不应影响邮件降级发送。
+		}
 	},
 
 	// SMTP 发送：普通发送一次提交全部收件人，分开发送逐人调用。
