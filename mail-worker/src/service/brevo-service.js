@@ -100,7 +100,7 @@ const brevoService = {
 			status: mapped.status,
 			message: mapped.message !== undefined
 				? mapped.message
-				: JSON.stringify({ event, reason: body.reason || body.detail || '', email: body.email || '' })
+				: JSON.stringify({ event, message: body.reason || body.detail || '', email: body.email || '' })
 		};
 
 		const emailRow = await emailService.updateEmailStatus(c, params);

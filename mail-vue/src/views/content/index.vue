@@ -237,7 +237,13 @@ function openForward() {
 }
 
 function toMessage(message) {
-  return  message ? JSON.parse(message).message : '';
+  if (!message) return '';
+  try {
+    const obj = JSON.parse(message);
+    return obj.message || obj.reason || message;
+  } catch {
+    return message;
+  }
 }
 
 function formatImage(content) {
