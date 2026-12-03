@@ -1,0 +1,118 @@
+import emailService from './email-service';
+import { emailConst } from '../const/entity-const';
+import { notifyMailStatusWsFromContext } from '../websocket/notify';
+
+/**
+ * Brevo webhook 状态回调处理。
+ * 仅处理 webhook，不包含 API 发件（Brevo 发件走 SMTP）。
+ * 当 SMTP host 为 smtp-relay.brevo.com 时，Brevo 后台会推送状态事件到此 endpoint。
+ */
+
+const brevoService = {
+
+	bytesFromHex(value) {
+		try {
+			const clean = value.replace(/\s+/g, '');
+			if (clean.length % 2 !== 0) return null;
+			const bytes = new Uint8Array(clean.length / 2);
+			for (let i = 0; i < clean.length; i += 2) {
+				bytes[i / 2] = parseInt(clean.substr(i, 2), 16);
+			}
+			return bytes;
+		} catch (e) {
+			return null;
+		}
+	},
+
+	timingSafeEqual(a, b) {
+		if (a.length !== b.length) return false;
+		let diff = 0;
+		for (let i = 0; i < a.length; i++) {
+			diff |= a[i] ^ b[i];
+		}
+		return diff === 0;
+	},
+
+	// Brevo 可选的 HMAC SHA256 签名校验（Public Key 对 raw body 签名，Hex 格式）。
+	// 未配置 brevo_webhook_secret 时跳过校验，兼容未开启签名的部署。
+	async verify(c, rawBody) {
+		const secret = c.env.brevo_webhook_secret;
+		if (!secret) {
+			return true;
+		}
+
+		const signature = c.req.header('x-mailin-signature') || c.req.header('x-brevo-signature');
+		if (!signature) {
+			// secret 已配置但未收到签名头：放行 + 告警，避免 Resend 熔断同款坑
+			console.warn('brevo webhook: secret 已配置但未收到签名头，请确认 Brevo 控制台是否开启签名校验');
+			return true;
+		}
+
+		const keyBytes = this.bytesFromHex(secret);
+		if (!keyBytes) {
+			console.warn('brevo webhook: secret 格式非法（应为 Hex）');
+			return true;
+		}
+
+		const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+		const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+		const provided = this.bytesFromHex(signature);
+		return provided ? this.timingSafeEqual(provided, expected) : false;
+	},
+
+	// Brevo 事件类型 → 系统状态映射
+	// 文档：https://developers.brevo.com/docs/how-to-use-webhooks
+	mapStatus(event) {
+		switch (event) {
+			case 'delivered':
+				return { status: emailConst.status.DELIVERED, message: null };
+			case 'complaint':
+				return { status: emailConst.status.COMPLAINED, message: null };
+			case 'hard_bounce':
+			case 'soft_bounce':
+			case 'blocked':
+			case 'invalid_email':
+				return { status: emailConst.status.BOUNCED };
+			case 'deferred':
+				return { status: emailConst.status.DELAYED, message: null };
+			default:
+				// request/sent/opened/clicked/unsubscribed 等不影响发送状态，忽略
+				return null;
+		}
+	},
+
+	async webhooks(c, body) {
+		const event = body.event;
+		const messageId = body['message-id'];
+
+		if (!messageId) {
+			console.warn(`brevo webhook: missing message-id, event ${event}`);
+			return;
+		}
+
+		const mapped = this.mapStatus(event);
+		if (!mapped) {
+			return;
+		}
+
+		const params = {
+			resendEmailId: messageId,
+			status: mapped.status,
+			message: mapped.message !== undefined
+				? mapped.message
+				: JSON.stringify({ event, reason: body.reason || body.detail || '', email: body.email || '' })
+		};
+
+		const emailRow = await emailService.updateEmailStatus(c, params);
+		if (!emailRow) {
+			console.warn(`brevo webhook: unknown message-id ${messageId}, event ${event}`);
+			return;
+		}
+
+		if (emailRow.status === params.status) {
+			notifyMailStatusWsFromContext(c, emailRow);
+		}
+	}
+};
+
+export default brevoService;

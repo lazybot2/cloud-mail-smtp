@@ -14,6 +14,7 @@ const exclude = [
 	'/oss',
 	'/setting/websiteConfig',
 	'/webhooks',
+	'/brevo/webhooks',
 	'/init',
 	'/public/genToken',
 	'/telegram',
