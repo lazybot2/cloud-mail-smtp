@@ -58,11 +58,11 @@
 
                 <div class="email-sender" :style=" (showStatus ? 'gap: 10px;' : '') + ((item.unread === EmailUnreadEnum.UNREAD && showUnread)  ? 'font-weight: bold' : '')">
                   <div class="email-status" v-if="showStatus">
-                    <el-tooltip v-if="item.statusIcon" effect="dark" :content="item.statusIcon.content">
+                    <el-tooltip v-if="item.statusIcon" effect="dark" :content="$t(item.statusIcon.contentKey)">
                       <Icon :icon="item.statusIcon.icon" :style="`color: ${item.statusIcon.color}`" width="20" height="20"/>
                     </el-tooltip>
                     <div class="del-status" v-if="item.isDel && item.status !== 6">
-                      <el-tooltip effect="dark" :content="item.isDelContent">
+                      <el-tooltip effect="dark" :content="$t('selectDeleted')">
                         <Icon class="icon" icon="mdi:email-remove" width="20" height="20"/>
                       </el-tooltip>
                     </div>
@@ -248,6 +248,20 @@ import {EmailUnreadEnum} from "@/enums/email-enum.js";
 import { UseVirtualList } from '@vueuse/components'
 import { useScroll } from '@vueuse/core'
 
+// 发送状态图标。contentKey 存 i18n key，模板里用 $t() 渲染，切换语言可即时生效。
+const statusIconMap = {
+  0: { icon: 'ic:round-mark-email-read', color: '#51C76B', contentKey: 'received' },
+  1: { icon: 'bi:send-arrow-up-fill', color: '#51C76B', contentKey: 'sent' },
+  2: { icon: 'bi:send-check-fill', color: '#51C76B', contentKey: 'delivered' },
+  3: { icon: 'bi:send-x-fill', color: '#F56C6C', contentKey: 'bounced' },
+  8: { icon: 'bi:send-x-fill', color: '#F56C6C', contentKey: 'bounced' },
+  9: { icon: 'bi:send-slash-fill', color: '#FBBD08', contentKey: 'suppressed' },
+  4: { icon: 'bi:send-exclamation-fill', color: '#FBBD08', contentKey: 'complained' },
+  5: { icon: 'bi:send-arrow-up-fill', color: '#FBBD08', contentKey: 'delayed' },
+  6: { icon: 'mdi:email-lock', color: '#909399', contentKey: 'saving' },
+  7: { icon: 'ic:round-mark-email-read', color: '#FBBD08', contentKey: 'noRecipient' },
+}
+
 const props = defineProps({
   getEmailList: Function,
   emailDelete: Function,
@@ -358,6 +372,7 @@ defineExpose({
   deleteEmail,
   addItem,
   handleList,
+  updateEmailStatus,
   emailList,
   firstLoad,
   latestEmail,
@@ -888,25 +903,39 @@ function getEmailList(refresh = false) {
 function handleList(list) {
   list.forEach(email => {
     email.formatCreateTime = fromNow(email.createTime);
-    email.test = t('received')
-    const statusIconMap = {
-      0: { icon: 'ic:round-mark-email-read', color: '#51C76B', content: t('received') },
-      1: { icon: 'bi:send-arrow-up-fill',  color: '#51C76B', content: t('sent') },
-      2: { icon: 'bi:send-check-fill',     color: '#51C76B', content: t('delivered') },
-      3: { icon: 'bi:send-x-fill',         color: '#F56C6C', content: t('bounced') },
-      8: { icon: 'bi:send-x-fill',         color: '#F56C6C', content: t('bounced') },
-      4: { icon: 'bi:send-exclamation-fill', color: '#FBBD08', content: t('complained') },
-      5: { icon: 'bi:send-arrow-up-fill',  color: '#FBBD08', content: t('delayed') },
-      6: { icon: 'mdi:email-lock', color: '#909399', content: t('saving') },
-      7: { icon: 'ic:round-mark-email-read', color: '#FBBD08', content: t('noRecipient') },
-    };
-
-    if (email.isDel) {
-      email.isDelContent = t('selectDeleted');
-    }
     email.statusIcon = statusIconMap[email.status];
     applyHighlight(email);
   })
+}
+
+// WebSocket 推送状态变更时就地更新列表项、缓存详情与当前打开的邮件。
+function updateEmailStatus(payload) {
+  const emailId = Number(payload?.emailId)
+  if (!emailId) {
+    return
+  }
+
+  const status = Number(payload.status)
+  const message = payload.message ?? null
+
+  const item = emailList.find(email => email.emailId === emailId)
+  if (item) {
+    item.status = status
+    item.message = message
+    item.statusIcon = statusIconMap[status]
+  }
+
+  const detail = emailStore.detailMap[emailId]
+  if (detail) {
+    detail.status = status
+    detail.message = message
+  }
+
+  const current = emailStore.contentData.email
+  if (current?.emailId === emailId) {
+    current.status = status
+    current.message = message
+  }
 }
 
 function applyHighlight(email) {

@@ -12,7 +12,7 @@ import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
-import { notifyMailWs } from '../websocket/notify';
+import { notifyMailWs, notifyMailStatusWs } from '../websocket/notify';
 import dsnUtils from '../utils/dsn-utils';
 
 export async function email(message, env, ctx) {
@@ -112,6 +112,8 @@ export async function email(message, env, ctx) {
 				});
 				if (!emailRow) {
 					console.warn(`dsn: no matched sent email, message-id ${dsn.originalMessageId}, status ${dsn.status}`);
+				} else if (emailRow.status === dsn.status) {
+					notifyMailStatusWs(env, ctx, emailRow);
 				}
 			}
 		}

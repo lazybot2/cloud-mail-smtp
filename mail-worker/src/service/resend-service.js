@@ -1,5 +1,6 @@
 import emailService from './email-service';
 import { emailConst } from '../const/entity-const';
+import { notifyMailStatusWsFromContext } from '../websocket/notify';
 
 const resendService = {
 
@@ -98,6 +99,9 @@ const resendService = {
 		} else if (type === 'email.failed') {
 			params.status = emailConst.status.FAILED
 			params.message = data.failed?.reason
+		} else if (type === 'email.suppressed') {
+			params.status = emailConst.status.SUPPRESSED
+			params.message = data.suppressed?.message
 		} else {
 			// 其余事件（email.sent/opened/clicked 等）不影响发送状态，直接忽略，
 			// 避免把已送达/退信的记录重置回「已发送」。
@@ -111,6 +115,11 @@ const resendService = {
 			// 避免 Resend 因连续收到 500 而熔断关闭 Webhook
 			console.warn(`resend webhook: unknown email_id ${params.resendEmailId}, type ${type}`);
 			return;
+		}
+
+		// 仅当状态真正生效时推送；被迁移保护拦下的重复/过期事件不打扰前端。
+		if (emailRow.status === params.status) {
+			notifyMailStatusWsFromContext(c, emailRow);
 		}
 
 	}

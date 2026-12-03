@@ -89,7 +89,13 @@ onMounted(() => {
   // 全部邮件实时：连共享 hub，含无人收件；重连后补拉
   allEmailWs.start({
     isEnabled: () => isAutoRefreshEnabled(settingStore.settings.autoRefresh),
-    onMessage: () => schedulePullLatest(),
+    onMessage: payload => {
+      if (payload?.type === 'status_update') {
+        sysEmailScroll.value.updateEmailStatus?.(payload)
+        return
+      }
+      schedulePullLatest()
+    },
     onReconnect: () => schedulePullLatest(),
   });
 })

@@ -151,6 +151,7 @@ const en = {
     complained: 'Complained',
     delayed: 'Delayed',
     bounced: 'Bounced',
+    suppressed: 'Suppressed',
     attachments: 'Attachments',
     attCount: 'Total {total}',
     emailCount: 'Total {total}',

@@ -158,7 +158,7 @@ export function createWsClient(scope) {
 				clearHeartbeat();
 				return;
 			}
-			if (payload?.type !== 'new_message') {
+			if (payload?.type !== 'new_message' && payload?.type !== 'status_update') {
 				return;
 			}
 			options?.onMessage?.(payload);

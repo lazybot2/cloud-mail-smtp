@@ -19,10 +19,12 @@
 import {useAccountStore} from "@/store/account.js";
 import {useEmailStore} from "@/store/email.js";
 import {useSendStore} from "@/store/send.js";
+import {useSettingStore} from "@/store/setting.js";
 import emailScroll from "@/components/email-scroll/index.vue"
 import {emailList, emailDelete} from "@/request/email.js";
 import {starAdd, starCancel} from "@/request/star.js";
-import {defineOptions, onMounted, ref, watch} from "vue";
+import {createWsClient, isAutoRefreshEnabled} from "@/websocket/client.js";
+import {defineOptions, onBeforeUnmount, onMounted, ref, watch} from "vue";
 import router from "@/router/index.js";
 
 defineOptions({
@@ -32,9 +34,28 @@ defineOptions({
 const emailStore = useEmailStore();
 const sendStore = useSendStore();
 const accountStore = useAccountStore();
+const settingStore = useSettingStore();
 const sendScroll = ref({})
+// 已发送列表单独连用户 hub，接收发送状态变更（delivered/bounced/suppressed 等）。
+const sentWs = createWsClient('inbox')
 onMounted(() => {
   emailStore.sendScroll = sendScroll;
+  sentWs.start({
+    isEnabled: () => isAutoRefreshEnabled(settingStore.settings.autoRefresh),
+    onMessage: payload => {
+      if (payload?.type === 'status_update') {
+        sendScroll.value.updateEmailStatus?.(payload)
+      }
+    }
+  });
+})
+
+onBeforeUnmount(() => {
+  sentWs.stop()
+})
+
+watch(() => settingStore.settings.autoRefresh, () => {
+  sentWs.sync()
 })
 
 watch(() => accountStore.currentAccountId, () => {

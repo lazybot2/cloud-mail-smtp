@@ -1434,8 +1434,12 @@ const emailService = {
 			condition = and(condition, inArray(email.status, [statusConst.SENT, statusConst.DELAYED]));
 		}
 
+		if (status === statusConst.SUPPRESSED) {
+			condition = and(condition, eq(email.status, statusConst.SENT));
+		}
+
 		if (status === statusConst.DELIVERED) {
-			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED]));
+			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED, statusConst.SUPPRESSED]));
 		}
 
 		const updated = await orm(c).update(email).set({
@@ -1447,7 +1451,14 @@ const emailService = {
 			return updated;
 		}
 
-		return orm(c).select({ status: email.status }).from(email)
+		// 状态迁移被保护条件拦下时，返回当前实际状态，供调用方判断是否需要推送。
+		return orm(c).select({
+			emailId: email.emailId,
+			accountId: email.accountId,
+			userId: email.userId,
+			status: email.status,
+			message: email.message
+		}).from(email)
 			.where(eq(email.resendEmailId, resendEmailId)).get();
 	},
 
