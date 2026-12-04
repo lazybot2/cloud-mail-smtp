@@ -1609,7 +1609,8 @@ function fillBrevoSmtpForm(domain) {
   brevoSmtp.port = item.port || 587
   brevoSmtp.username = item.username || ''
   brevoSmtp.password = ''
-  brevoSmtp.secure = Number(item.secure) === 0 ? 0 : 1
+  // Brevo 推荐 587 + STARTTLS（不开启 SSL）；新配置默认关闭 SSL，已有配置按保存值回填。
+  brevoSmtp.secure = item.secure === undefined || item.secure === null ? 0 : (Number(item.secure) === 1 ? 1 : 0)
   brevoSmtp.senderEmail = item.senderEmail || ''
   brevoSmtp.forceSender = Number(item.forceSender) === 1 ? 1 : 0
 }

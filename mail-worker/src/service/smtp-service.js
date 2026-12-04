@@ -36,7 +36,9 @@ const smtpService = {
 
 		const port = Number(item.port) || 465;
 		const username = String(item.username || '').trim();
-		const password = item.password || '';
+		// 密码同样去掉首尾空白/换行：从服务商后台复制 SMTP Key 时极易带上换行，
+		// 会导致 AUTH 一直 535，而界面上看不出差异。
+		const password = String(item.password ?? '').trim();
 		// 发件人强制覆盖：iCloud/QQ 等服务商只允许用已验证邮箱发件，
 		// 开启后 from 头与 Message-ID 域名改用配置的发件箱，而不是用户选择的域名邮箱。
 		const senderEmail = String(item.senderEmail || '').trim();
@@ -89,6 +91,14 @@ const smtpService = {
 			return 'quota';
 		}
 		return 'burst';
+	},
+
+	// 识别认证失败（用户名/密码错误、SMTP 登录名用错），用于给出可操作的提示。
+	// 典型返回：535 5.7.8 Authentication failed、Invalid login、Failed to plain authentication。
+	isAuthFail(error) {
+		const msg = String(error?.message || error || '').toLowerCase();
+		if (!msg) return false;
+		return /535|authentication failed|invalid login|failed to (?:plain|login|cram-md5) authentication|auth(?:entication)? failed/.test(msg);
 	},
 
 	createMessageId(accountEmail) {

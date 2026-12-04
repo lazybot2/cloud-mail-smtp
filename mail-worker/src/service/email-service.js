@@ -902,13 +902,13 @@ const emailService = {
 					break;
 				} catch (error) {
 					lastError = error;
-					const limitType = smtpService.classifyRateLimit(error);
-					if (limitType) lastLimitType = limitType;
-					if (isBrevo) lastIsBrevo = true;
-					if (isBrevo && limitType) {
+					// 记录最后一次真正失败的候选，供全部失败时判断该返回哪种提示。
+					lastIsBrevo = isBrevo;
+					lastLimitType = smtpService.classifyRateLimit(error);
+					if (isBrevo && lastLimitType) {
 						// Brevo 额度/频率超限：标记冷却，继续回退下一候选，而不是直接返回原始报错。
-						await this.markBrevoCooldown(c, config.host, limitType, error);
-						console.log(`[send-trace] smtp-brevo-limit type=${limitType} host=${config.host} -> fallback err=${error?.message || String(error)}`);
+						await this.markBrevoCooldown(c, config.host, lastLimitType, error);
+						console.log(`[send-trace] smtp-brevo-limit type=${lastLimitType} host=${config.host} -> fallback err=${error?.message || String(error)}`);
 					} else {
 						console.log(`[send-trace] smtp-send-fail +${Date.now() - _s}ms host=${config.host} err=${error?.message || String(error)}`);
 					}
@@ -923,10 +923,13 @@ const emailService = {
 				if (!lastError && brevoCoolingSkipped) {
 					isBrevoLimit = true;
 					message = t('brevoRateLimit');
+				} else if (isBrevoLimit) {
+					message = t('brevoRateLimit');
+				} else if (lastIsBrevo && lastError && smtpService.isAuthFail(lastError)) {
+					// Brevo 认证失败：给出可操作提示（SMTP 登录名 / SMTP Key 易与账号邮箱、API Key 混淆）。
+					message = t('brevoAuthFail');
 				} else {
-					message = isBrevoLimit
-						? t('brevoRateLimit')
-						: t('smtpSendFail') + (lastError?.message || String(lastError));
+					message = t('smtpSendFail') + (lastError?.message || String(lastError));
 				}
 				if (!separate) {
 					throw isBrevoLimit ? new BizError(message, 403) : new BizError(message);

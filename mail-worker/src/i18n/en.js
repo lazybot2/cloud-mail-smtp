@@ -36,6 +36,7 @@ const en = {
 	resendRateLimitNoSmtp: 'Resend sending quota has been exhausted and SMTP is not configured. Please retry later or configure SMTP in system settings.',
 	smtpSendFail: 'SMTP send failed: ',
 	brevoRateLimit: 'Brevo sending quota or rate limit exceeded, please retry later',
+	brevoAuthFail: 'Brevo SMTP authentication failed: use the SMTP login and SMTP key from Brevo\'s SMTP & API settings (not the API key or account password), and make sure there are no extra spaces or line breaks; use SSL for port 465 and no SSL for port 587',
 	pwdLengthLimit: 'Password length exceeds the limit',
 	emailLengthLimit: 'Email length exceeds the limit',
 	minEmailPrefix: 'Email must be at least {{msg}} characters',

@@ -36,6 +36,7 @@ const zh = {
 	resendRateLimitNoSmtp: 'Resend 发件额度已用尽，且未配置 SMTP，请稍后重试或前往系统设置配置 SMTP',
 	smtpSendFail: 'SMTP 发送失败：',
 	brevoRateLimit: 'Brevo 发件额度或频率超限，请稍后重试',
+	brevoAuthFail: 'Brevo SMTP 认证失败：请使用 Brevo 后台「SMTP 与 API」中的 SMTP 登录名和 SMTP Key（不是 API Key，也不是账号登录密码），并确认没有多余的空格或换行；465 端口需开启 SSL，587 端口不要开启 SSL',
 	pwdLengthLimit: '密码长度超出限制',
 	emailLengthLimit: '邮箱长度超出限制',
 	minEmailPrefix: '邮箱名至少{{msg}}位',
