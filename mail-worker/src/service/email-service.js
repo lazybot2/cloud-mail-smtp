@@ -278,7 +278,13 @@ const emailService = {
 			}
 
 			if (searchType === 'recipientAddress') {
-				conditions.push(sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`);
+				// 发件记录的收件人保存在 recipient JSON 里，to_email 为空，需一并匹配。
+				conditions.push(
+					or(
+						sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`,
+						sql`${email.recipient} COLLATE NOCASE LIKE ${searchText}`,
+					)
+				);
 			}
 		}
 
@@ -341,7 +347,13 @@ const emailService = {
 			}
 
 			if (searchType === 'recipientAddress') {
-				conditions.push(sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`);
+				// 发件记录的收件人保存在 recipient JSON 里，to_email 为空，需一并匹配。
+				conditions.push(
+					or(
+						sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`,
+						sql`${email.recipient} COLLATE NOCASE LIKE ${searchText}`,
+					)
+				);
 			}
 
 			if (searchType === 'user') {
