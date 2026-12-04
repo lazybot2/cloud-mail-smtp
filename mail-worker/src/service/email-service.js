@@ -340,6 +340,10 @@ const emailService = {
 				conditions.push(sql`${email.sendEmail} COLLATE NOCASE LIKE ${searchText}`);
 			}
 
+			if (searchType === 'recipientAddress') {
+				conditions.push(sql`${email.toEmail} COLLATE NOCASE LIKE ${searchText}`);
+			}
+
 			if (searchType === 'user') {
 				conditions.push(sql`${user.email} COLLATE NOCASE LIKE ${searchText}`);
 			}

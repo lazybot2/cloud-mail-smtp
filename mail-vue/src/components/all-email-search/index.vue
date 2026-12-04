@@ -104,6 +104,7 @@ const searchOptions = computed(() => [
   {label: t('subject'), type: 'subject'},
   {label: t('sender'), type: 'sender'},
   {label: t('searchSenderAddress'), type: 'senderAddress'},
+  {label: t('searchRecipientAddress'), type: 'recipientAddress'},
   {label: t('user'), type: 'user'},
   {label: t('selectEmail'), type: 'account'},
 ])
@@ -135,6 +136,7 @@ const savedSearchSummary = computed(() => {
     subject: 'searchSummarySubject',
     sender: 'searchSummarySender',
     senderAddress: 'searchSummarySenderAddress',
+    recipientAddress: 'searchSummaryRecipientAddress',
     user: 'searchSummaryUser',
     account: 'searchSummaryAccount',
   }
