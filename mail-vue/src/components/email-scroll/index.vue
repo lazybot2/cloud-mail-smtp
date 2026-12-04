@@ -101,7 +101,7 @@
                     </div>
                     <div class="account" :title="t('senderEmail')">
                       <span>
-                        <Icon icon="mdi:email-arrow-right" width="20" height="20"/>
+                        <Icon icon="mdi-light:email" width="20" height="20"/>
                       </span>
                       <span v-html="item.senderEmailHtml"></span>
                     </div>
