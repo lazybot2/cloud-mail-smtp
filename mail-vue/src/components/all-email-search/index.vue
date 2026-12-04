@@ -106,7 +106,6 @@ const searchOptions = computed(() => [
   {label: t('searchSenderAddress'), type: 'senderAddress'},
   {label: t('searchRecipientAddress'), type: 'recipientAddress'},
   {label: t('user'), type: 'user'},
-  {label: t('selectEmail'), type: 'account'},
 ])
 
 const statusOptions = computed(() => [
@@ -138,7 +137,6 @@ const savedSearchSummary = computed(() => {
     senderAddress: 'searchSummarySenderAddress',
     recipientAddress: 'searchSummaryRecipientAddress',
     user: 'searchSummaryUser',
-    account: 'searchSummaryAccount',
   }
 
   if (text) {

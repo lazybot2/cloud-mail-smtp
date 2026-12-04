@@ -204,7 +204,7 @@
               </div>
             </template>
           </el-dropdown-item>
-          <el-dropdown-item v-if="props.type === 'all-email' " @click="handleSearch('account', rightClickEmail.toEmail)">
+          <el-dropdown-item v-if="props.type === 'all-email' " @click="handleSearch('recipientAddress', recipientAddress(rightClickEmail))">
             <template #default>
               <div class="right-dropdown-item">
                 <Icon icon="iconoir:search" width="20" height="20" />

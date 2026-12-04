@@ -197,7 +197,7 @@ function batchDelete() {
 }
 
 function rightSearch(type, value) {
-  const typeMap = {name: 'sender', user: 'user', account: 'account'}
+  const typeMap = {name: 'sender', user: 'user', recipientAddress: 'recipientAddress'}
   allEmailStore.setSearchParams({
     text: value || '',
     type: typeMap[type] || 'subject',
