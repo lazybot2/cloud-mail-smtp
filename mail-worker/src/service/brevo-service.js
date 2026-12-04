@@ -43,15 +43,15 @@ const brevoService = {
 
 		const signature = c.req.header('x-mailin-signature') || c.req.header('x-brevo-signature');
 		if (!signature) {
-			// secret 已配置但未收到签名头：放行 + 告警，避免 Resend 熔断同款坑
-			console.warn('brevo webhook: secret 已配置但未收到签名头，请确认 Brevo 控制台是否开启签名校验');
-			return true;
+			// secret 已配置则强制校验：未收到签名头说明来源不可信，直接拒绝
+			console.warn('brevo webhook: secret 已配置但未收到签名头，已拒绝');
+			return false;
 		}
 
 		const keyBytes = this.bytesFromHex(secret);
 		if (!keyBytes) {
-			console.warn('brevo webhook: secret 格式非法（应为 Hex）');
-			return true;
+			console.warn('brevo webhook: secret 格式非法（应为 Hex），已拒绝');
+			return false;
 		}
 
 		const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
