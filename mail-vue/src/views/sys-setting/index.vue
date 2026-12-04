@@ -195,6 +195,21 @@
               </div>
               <div class="setting-item">
                 <div>
+                  <span>{{ $t('brevoSmtpSetting') }}</span>
+                  <el-tooltip effect="dark" :content="$t('brevoSmtpSettingDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div class="forward">
+                  <span>{{ brevoSmtpConfigured ? $t('brevoSmtpConfigured') : $t('brevoSmtpNotConfigured') }}</span>
+                  <el-button class="opt-button" style="margin-top: 0" size="small" type="primary"
+                             @click="openBrevoSmtpSetting">
+                    <Icon icon="fluent:settings-48-regular" width="16" height="16"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div>
                   <span>{{ $t('smtpSetting') }}</span>
                   <el-tooltip effect="dark" :content="$t('smtpSettingDesc')">
                     <Icon class="warning" icon="fe:warning" width="18" height="18"/>
@@ -910,6 +925,47 @@ Authorization: &lt;secret&gt;</pre>
           </div>
         </form>
       </el-dialog>
+      <el-dialog v-model="brevoSmtpShow" :title="t('brevoSmtpSetting')" width="340" @closed="resetBrevoSmtpForm">
+        <form @submit.prevent>
+          <el-select style="width: 100%; margin-bottom: 8px" v-model="brevoSmtp.domain" @change="changeBrevoSmtpDomain">
+            <el-option v-for="domain in brevoSmtpDomainOptions" :key="domain" :value="domain" :label="'@' + domain"/>
+          </el-select>
+          <el-input class="dialog-input" type="text" :placeholder="t('smtpHost')" v-model="brevoSmtp.host"
+                    @keyup.enter="saveBrevoSmtp"/>
+          <el-input class="dialog-input" type="number" :placeholder="t('smtpPort')" v-model="brevoSmtp.port"
+                    @keyup.enter="saveBrevoSmtp"/>
+          <el-input class="dialog-input" type="text" :placeholder="t('smtpUsername')" v-model="brevoSmtp.username"
+                    @keyup.enter="saveBrevoSmtp"/>
+          <el-input class="dialog-input" type="password" show-password
+                    :placeholder="brevoSmtpPasswordPlaceholder" v-model="brevoSmtp.password"
+                    @keyup.enter="saveBrevoSmtp"/>
+          <div class="force-path-style">
+            <div class="force-path-style-left">
+              <span>{{ t('smtpSecure') }}</span>
+              <el-tooltip effect="dark" :content="$t('smtpSecureDesc')">
+                <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+              </el-tooltip>
+            </div>
+            <el-switch :active-value="1" :inactive-value="0" v-model="brevoSmtp.secure"/>
+          </div>
+          <div class="force-path-style">
+            <div class="force-path-style-left">
+              <span>{{ t('smtpForceSender') }}</span>
+              <el-tooltip effect="dark" :content="$t('smtpForceSenderDesc')">
+                <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+              </el-tooltip>
+            </div>
+            <el-switch :active-value="1" :inactive-value="0" v-model="brevoSmtp.forceSender"/>
+          </div>
+          <el-input v-if="brevoSmtp.forceSender" class="dialog-input" type="text"
+                    :placeholder="t('smtpSenderEmail')" v-model="brevoSmtp.senderEmail"
+                    @keyup.enter="saveBrevoSmtp"/>
+          <div class="s3-button">
+            <el-button :loading="clearBrevoSmtpLoading" @click="clearBrevoSmtp">{{ t('clear') }}</el-button>
+            <el-button type="primary" :loading="settingLoading && !clearBrevoSmtpLoading" @click="saveBrevoSmtp">{{ t('save') }}</el-button>
+          </div>
+        </form>
+      </el-dialog>
       <el-dialog v-model="emailPrefixShow" :title="t('emailPrefix')"  @closed="resetEmailPrefix"  >
         <div class="email-prefix">
           <div>{{ t('atLeast') }}</div>
@@ -1079,6 +1135,34 @@ const smtpPasswordPlaceholder = computed(() => {
 const isIcloudHost = computed(() => {
   const host = String(smtp.host || '').toLowerCase()
   return host.includes('mail.me.com')
+})
+const brevoSmtpShow = ref(false)
+const clearBrevoSmtpLoading = ref(false)
+const brevoSmtp = reactive({
+  domain: '',
+  host: '',
+  port: 587,
+  username: '',
+  password: '',
+  secure: 0,
+  senderEmail: '',
+  forceSender: 0
+})
+const brevoSmtpDomainOptions = computed(() => {
+  const domains = (setting.value?.domainList || []).map(item => String(item).replace(/^@/, ''))
+  Object.keys(setting.value?.brevoSmtpDomains || {}).forEach(domain => {
+    if (!domains.includes(domain)) {
+      domains.push(domain)
+    }
+  })
+  return domains
+})
+const brevoSmtpConfigured = computed(() => {
+  return Object.keys(setting.value?.brevoSmtpDomains || {}).length > 0
+})
+const brevoSmtpPasswordPlaceholder = computed(() => {
+  const password = setting.value?.brevoSmtpDomains?.[brevoSmtp.domain]?.password
+  return password || t('smtpPassword')
 })
 const addVerifyCountShow = ref(false)
 const regVerifyCountShow = ref(false)
@@ -1518,6 +1602,62 @@ function clearSmtp() {
   editSetting({smtpDomains: {[smtp.domain]: ''}})
 }
 
+function fillBrevoSmtpForm(domain) {
+  brevoSmtp.domain = domain
+  const item = setting.value.brevoSmtpDomains?.[domain] || {}
+  brevoSmtp.host = item.host || ''
+  brevoSmtp.port = item.port || 587
+  brevoSmtp.username = item.username || ''
+  brevoSmtp.password = ''
+  brevoSmtp.secure = Number(item.secure) === 0 ? 0 : 1
+  brevoSmtp.senderEmail = item.senderEmail || ''
+  brevoSmtp.forceSender = Number(item.forceSender) === 1 ? 1 : 0
+}
+
+function resetBrevoSmtpForm() {
+  fillBrevoSmtpForm(brevoSmtpDomainOptions.value[0] || '')
+}
+
+function changeBrevoSmtpDomain() {
+  fillBrevoSmtpForm(brevoSmtp.domain)
+}
+
+function openBrevoSmtpSetting() {
+  resetBrevoSmtpForm()
+  brevoSmtpShow.value = true
+}
+
+function saveBrevoSmtp() {
+  if (!brevoSmtp.domain) {
+    ElMessage({message: t('smtpDomainRequired'), type: 'warning', plain: true})
+    return
+  }
+
+  if (!brevoSmtp.host) {
+    ElMessage({message: t('smtpHostRequired'), type: 'warning', plain: true})
+    return
+  }
+
+  const item = {
+    host: brevoSmtp.host.trim(),
+    port: Number(brevoSmtp.port) || 587,
+    username: brevoSmtp.username,
+    secure: Number(brevoSmtp.secure) === 1 ? 1 : 0,
+    senderEmail: brevoSmtp.senderEmail.trim(),
+    forceSender: Number(brevoSmtp.forceSender) === 1 ? 1 : 0
+  }
+  if (brevoSmtp.password) item.password = brevoSmtp.password
+  editSetting({brevoSmtpDomains: {[brevoSmtp.domain]: item}})
+}
+
+function clearBrevoSmtp() {
+  if (!brevoSmtp.domain) {
+    return
+  }
+  clearBrevoSmtpLoading.value = true
+  editSetting({brevoSmtpDomains: {[brevoSmtp.domain]: ''}})
+}
+
 function tgBotSave() {
   const form = {
     customDomain: customDomain.value,
@@ -1882,6 +2022,7 @@ function editSetting(settingForm, refreshStatus = true) {
     noticePopupShow.value = false
     addS3Show.value = false
     smtpShow.value = false
+    brevoSmtpShow.value = false
     emailPrefixShow.value = false
     aiCodeFilterShow.value = false
     autoCleanShow.value = false
@@ -1893,6 +2034,7 @@ function editSetting(settingForm, refreshStatus = true) {
     settingLoading.value = false
     clearS3Loading.value = false
     clearSmtpLoading.value = false
+    clearBrevoSmtpLoading.value = false
   })
 }
 </script>

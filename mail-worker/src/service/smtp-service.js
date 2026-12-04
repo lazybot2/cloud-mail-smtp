@@ -15,9 +15,10 @@ const SMTP_TOTAL_TIMEOUT_MS = 25000;
 
 const smtpService = {
 
-	// 从系统设置中解析发件域名对应的 SMTP 配置；该域名未配置或未填写 host 时视为未启用。
-	getConfig(settingRow, accountEmail = '') {
-		let domains = settingRow?.smtpDomains || {};
+	// 从系统设置中解析发件域名对应的 SMTP 配置；field 选择读取 smtpDomains（原 SMTP）或 brevoSmtpDomains（Brevo 专用）。
+	// 该域名未配置或未填写 host 时视为未启用。
+	getConfig(settingRow, accountEmail = '', field = 'smtpDomains') {
+		let domains = settingRow?.[field] || {};
 		if (typeof domains === 'string') {
 			try {
 				domains = JSON.parse(domains || '{}');
@@ -71,6 +72,25 @@ const smtpService = {
 		return config;
 	},
 
+	// 判断 SMTP 主机是否为 Brevo 中继。
+	isBrevoHost(host) {
+		return /brevo/i.test(String(host || ''));
+	},
+
+	// 识别 SMTP 报错是否为额度/频率超限：返回 'quota'（配额耗尽）| 'burst'（瞬时频率）| null。
+	// 匹配 Brevo 及主流中继的常见文本：quota / rate limit / too many / message rate / 421。
+	classifyRateLimit(error) {
+		if (!error) return null;
+		const msg = String(error?.message || error || '').toLowerCase();
+		if (!msg) return null;
+		const isLimit = /quota|rate.?limit|too many|message rate|frequency|421/.test(msg);
+		if (!isLimit) return null;
+		if (/daily|monthly|plan|billing|subscription|quota/.test(msg)) {
+			return 'quota';
+		}
+		return 'burst';
+	},
+
 	createMessageId(accountEmail) {
 		const domain = (accountEmail || '').split('@').pop() || 'localhost';
 		return `<${crypto.randomUUID()}@${domain}>`;
@@ -120,11 +140,13 @@ const smtpService = {
 					return messageId;
 				} catch (error) {
 					lastError = error;
-					if (attempt < SEND_MAX_ATTEMPTS) {
-						const delay = SEND_RETRY_BASE_DELAY_MS * attempt;
-						console.warn(`smtp send failed (attempt ${attempt}/${SEND_MAX_ATTEMPTS}), retry in ${delay}ms:`, error?.message || String(error));
-						await new Promise(resolve => setTimeout(resolve, delay));
+					// 额度/频率超限是确定性失败，重试只会再次触发同样错误，直接抛出不再重试。
+					if (this.classifyRateLimit(error) || attempt >= SEND_MAX_ATTEMPTS) {
+						throw lastError;
 					}
+					const delay = SEND_RETRY_BASE_DELAY_MS * attempt;
+					console.warn(`smtp send failed (attempt ${attempt}/${SEND_MAX_ATTEMPTS}), retry in ${delay}ms:`, error?.message || String(error));
+					await new Promise(resolve => setTimeout(resolve, delay));
 				}
 			}
 			throw lastError;

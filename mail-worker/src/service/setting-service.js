@@ -17,6 +17,7 @@ const settingService = {
 		const settingRow = await orm(c).select().from(setting).get();
 		settingRow.resendTokens = JSON.parse(settingRow.resendTokens);
 		settingRow.smtpDomains = JSON.parse(settingRow.smtpDomains || '{}');
+		settingRow.brevoSmtpDomains = JSON.parse(settingRow.brevoSmtpDomains || '{}');
 		settingRow.r2Domain = '';
 		c.set('setting', settingRow);
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
@@ -69,6 +70,10 @@ const settingService = {
 			setting.smtpDomains = JSON.parse(setting.smtpDomains || '{}');
 		}
 		setting.smtpDomains ??= {};
+		if (typeof setting.brevoSmtpDomains === 'string') {
+			setting.brevoSmtpDomains = JSON.parse(setting.brevoSmtpDomains || '{}');
+		}
+		setting.brevoSmtpDomains ??= {};
 		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
 
 		c.set?.('setting', setting);
@@ -95,6 +100,12 @@ const settingService = {
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
 		Object.keys(settingRow.smtpDomains || {}).forEach(domain => {
 			const item = settingRow.smtpDomains[domain];
+			if (item?.password) {
+				item.password = `${item.password.slice(0, 6)}******`;
+			}
+		});
+		Object.keys(settingRow.brevoSmtpDomains || {}).forEach(domain => {
+			const item = settingRow.brevoSmtpDomains[domain];
 			if (item?.password) {
 				item.password = `${item.password.slice(0, 6)}******`;
 			}
@@ -178,6 +189,10 @@ const settingService = {
 
 		if (params.smtpDomains !== undefined) {
 			params.smtpDomains = JSON.stringify(this.mergeSmtpDomains(settingData.smtpDomains, params.smtpDomains));
+		}
+
+		if (params.brevoSmtpDomains !== undefined) {
+			params.brevoSmtpDomains = JSON.stringify(this.mergeSmtpDomains(settingData.brevoSmtpDomains || {}, params.brevoSmtpDomains));
 		}
 
 		if (params.autoRefresh !== undefined) {

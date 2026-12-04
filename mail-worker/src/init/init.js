@@ -25,6 +25,7 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_8DB(c);
+		await this.v3_9DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -34,6 +35,16 @@ const dbInit = {
 		try {
 			await c.env.db.batch([
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN smtp_domains TEXT NOT NULL DEFAULT ''`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	async v3_9DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN brevo_smtp_domains TEXT NOT NULL DEFAULT ''`)
 			]);
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
@@ -406,7 +417,8 @@ const dbInit = {
 						endpoint TEXT NOT NULL DEFAULT '',
 						s3_access_key TEXT NOT NULL DEFAULT '',
 						s3_secret_key TEXT NOT NULL DEFAULT '',
-						smtp_domains TEXT NOT NULL DEFAULT ''
+						smtp_domains TEXT NOT NULL DEFAULT '',
+						brevo_smtp_domains TEXT NOT NULL DEFAULT ''
 					)
 				`),
 				c.env.db.prepare(`

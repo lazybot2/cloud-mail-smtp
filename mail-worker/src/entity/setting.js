@@ -70,6 +70,7 @@ export const setting = sqliteTable('setting', {
 	webhookStatus: integer('webhook_status').default(1).notNull(),
 	webhookRetry: integer('webhook_retry').default(0).notNull(),
 	webhookSecret: text('webhook_secret').default('').notNull(),
-	smtpDomains: text('smtp_domains').default('').notNull()
+	smtpDomains: text('smtp_domains').default('').notNull(),
+	brevoSmtpDomains: text('brevo_smtp_domains').default('').notNull()
 });
 export default setting

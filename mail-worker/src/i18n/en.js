@@ -35,6 +35,7 @@ const en = {
 	resendSeparateAttachments: 'Resend separate sending does not support attachments',
 	resendRateLimitNoSmtp: 'Resend sending quota has been exhausted and SMTP is not configured. Please retry later or configure SMTP in system settings.',
 	smtpSendFail: 'SMTP send failed: ',
+	brevoRateLimit: 'Brevo sending quota or rate limit exceeded, please retry later',
 	pwdLengthLimit: 'Password length exceeds the limit',
 	emailLengthLimit: 'Email length exceeds the limit',
 	minEmailPrefix: 'Email must be at least {{msg}} characters',

@@ -527,10 +527,12 @@ const emailService = {
 		const useCloudflareEmail = !!c.env.email;
 		// SMTP 支持按发件域名配置，未单独配置的域名回落到全局默认配置。
 		const smtpConfig = smtpService.getConfig(settingRow, accountRow.email);
-		_log('channel-select', `domain=${domain} resendToken=${!!resendToken} smtp=${smtpConfig ? smtpConfig.host : 'null'} cfEmail=${useCloudflareEmail} allInternal=${allInternal}`);
+		// Brevo 专用 SMTP：Resend 之后、原 SMTP 之前的中继通道，配置结构与原 SMTP 完全一致。
+		const brevoSmtpConfig = smtpService.getConfig(settingRow, accountRow.email, 'brevoSmtpDomains');
+		_log('channel-select', `domain=${domain} resendToken=${!!resendToken} brevo=${brevoSmtpConfig ? brevoSmtpConfig.host : 'null'} smtp=${smtpConfig ? smtpConfig.host : 'null'} cfEmail=${useCloudflareEmail} allInternal=${allInternal}`);
 
 		//如果接收方存在站外邮箱，又没有发信服务
-		if (!useCloudflareEmail && !resendToken && !smtpConfig && !allInternal) {
+		if (!useCloudflareEmail && !resendToken && !brevoSmtpConfig && !smtpConfig && !allInternal) {
 			throw new BizError(t('noSendProvider'));
 		}
 
@@ -584,7 +586,7 @@ const emailService = {
 
 		// sendParams 用于渠道请求，saveParams 保留保存记录所需的账号、权限和附件数据。
 		const context = {
-			separate, allInternal, useCloudflareEmail, resendToken, smtpConfig, sendParams,
+			separate, allInternal, useCloudflareEmail, resendToken, brevoSmtpConfig, smtpConfig, sendParams,
 			saveParams: {
 				accountId, userId, name, subject, text, html,
 				sendEmail: accountRow.email,
@@ -595,7 +597,8 @@ const emailService = {
 			}
 		};
 
-		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend（额度用尽自动降级 SMTP），最后 SMTP。
+		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend（额度用尽自动降级），
+		// 再走 Brevo 专用 SMTP → 原 SMTP 候选链（Brevo 超限/失败自动回退原 SMTP）。
 		let deliveries;
 		if (allInternal) {
 			_log('dispatch', 'channel=internal');
@@ -607,7 +610,8 @@ const emailService = {
 			_log('dispatch', 'channel=resend');
 			deliveries = this.sendResend(c, context);
 		} else {
-			_log('dispatch', `channel=smtp host=${smtpConfig.host}:${smtpConfig.port} forceSender=${smtpConfig.forceSender}`);
+			const primary = brevoSmtpConfig || smtpConfig;
+			_log('dispatch', `channel=smtp-chain brevo=${!!brevoSmtpConfig} smtp=${!!smtpConfig} host=${primary.host}:${primary.port} forceSender=${primary.forceSender}`);
 			deliveries = this.sendSmtp(c, context);
 		}
 
@@ -679,25 +683,25 @@ const emailService = {
 	},
 
 	// Resend 分开发送一次最多提交 100 封独立邮件，普通发送仍调用单封接口；超限且配置了 SMTP 时改由 SMTP 逐人发送。
-	async *sendResend(c, { separate, resendToken, smtpConfig, sendParams, saveParams }) {
+	async *sendResend(c, { separate, resendToken, brevoSmtpConfig, smtpConfig, sendParams, saveParams }) {
 		if (separate && sendParams.receiveEmail.length > 100) {
-			if (!smtpConfig) {
+			if (!brevoSmtpConfig && !smtpConfig) {
 				throw new BizError(t('resendRecipientLimit'));
 			}
-			yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
+			yield* this.sendSmtp(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams });
 			return;
 		}
 		// 批量接口不支持附件，包含正文转换得到的内嵌附件；配置了 SMTP 时改由 SMTP 逐人发送。
 		if (separate && sendParams.attachments.length > 0) {
-			if (!smtpConfig) {
+			if (!brevoSmtpConfig && !smtpConfig) {
 				throw new BizError(t('resendSeparateAttachments'));
 			}
-			yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
+			yield* this.sendSmtp(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams });
 			return;
 		}
 		// 该发件域名处于限流冷却期（截止下个正点）时，直接走 SMTP，避免每封信先吃一次 429。
 		if (smtpConfig && await this.isResendCoolingDown(c, sendParams.accountEmail)) {
-			yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
+			yield* this.sendSmtp(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams });
 			return;
 		}
 		let result;
@@ -709,7 +713,7 @@ const emailService = {
 			// Resend 额度/频率超限时自动降级到 SMTP；其他异常保持原有处理方式。
 			const limitType = this.classifyResendRateLimit(error);
 			if (limitType) {
-				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error, limitType });
+				yield* this.resendLimitFallback(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams, error, limitType });
 				return;
 			}
 			if (!separate) throw error;
@@ -720,7 +724,7 @@ const emailService = {
 			// Resend SDK 通过 error 字段返回限流错误（statusCode 429 / rate_limit_exceeded）。
 			const limitType = this.classifyResendRateLimit(result.error);
 			if (limitType) {
-				yield* this.resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error: result.error, limitType });
+				yield* this.resendLimitFallback(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams, error: result.error, limitType });
 				return;
 			}
 			yield { error: result.error };
@@ -741,10 +745,10 @@ const emailService = {
 		yield { emails };
 	},
 
-	// Resend 限额/频率超限后的处理：按类型标记冷却，已配置 SMTP 则自动切换，否则返回明确错误。
-	async *resendLimitFallback(c, { separate, smtpConfig, sendParams, saveParams, error, limitType }) {
+	// Resend 限额/频率超限后的处理：按类型标记冷却，优先走 Brevo 专用 SMTP，再回退原 SMTP；两者都未配置才返回明确错误。
+	async *resendLimitFallback(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams, error, limitType }) {
 		await this.markResendCooldown(c, sendParams.accountEmail, limitType, error);
-		if (!smtpConfig) {
+		if (!brevoSmtpConfig && !smtpConfig) {
 			const message = t('resendRateLimitNoSmtp');
 			if (!separate) {
 				throw new BizError(message);
@@ -752,7 +756,7 @@ const emailService = {
 			yield { error: { message } };
 			return;
 		}
-		yield* this.sendSmtp(c, { separate, smtpConfig, sendParams, saveParams });
+		yield* this.sendSmtp(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams });
 	},
 
 	// Resend 限流类型识别：返回 'burst'（瞬时 429）| 'quota'（日/月配额耗尽）| null（非限流）
@@ -812,30 +816,125 @@ const emailService = {
 		}
 	},
 
-	// SMTP 发送：普通发送一次提交全部收件人，分开发送逐人调用。
-	async *sendSmtp(c, { separate, smtpConfig, sendParams, saveParams }) {
-		if (!smtpConfig) {
+	// Brevo 超限冷却按 SMTP 主机记录（同一 Brevo 账号可能被多个发件域名共用）。
+	// KV 读取失败视为未冷却，不阻塞正常发送。
+	async isBrevoCoolingDown(c, host) {
+		if (!smtpService.isBrevoHost(host)) return false;
+		try {
+			const deadline = await c.env.kv.get(kvConst.BREVO_COOLDOWN + host);
+			return !!deadline && Number(deadline) > Date.now();
+		} catch (error) {
+			return false;
+		}
+	},
+
+	// 写入失败不影响本次超限错误的返回。
+	async markBrevoCooldown(c, host, limitType = 'burst', error = null) {
+		if (!smtpService.isBrevoHost(host)) return;
+		const now = Date.now();
+		const deadline = this.brevoCooldownDeadline(limitType, error, now);
+		const expirationTtl = Math.max(60, Math.ceil((deadline - now) / 1000));
+		try {
+			await c.env.kv.put(kvConst.BREVO_COOLDOWN + host, String(deadline), { expirationTtl });
+		} catch (error) {
+			// 忽略：KV 写入失败不应影响超限提示的返回。
+		}
+	},
+
+	// quota 冷却到下个正点（Brevo 免费版日配额按天刷新，整点对齐足够接近），burst 固定 10 分钟。
+	// 若报错带 retryAfter（秒），优先使用。
+	brevoCooldownDeadline(limitType, error, now = Date.now()) {
+		const retry = error?.retryAfter || error?.retry_after || error?.headers?.['retry-after'];
+		if (retry && /^\d+$/.test(String(retry))) {
+			return now + Number(retry) * 1000;
+		}
+		if (limitType === 'quota') {
+			const hour = 60 * 60 * 1000;
+			const deadline = Math.ceil(now / hour) * hour;
+			return deadline > now ? deadline : deadline + hour;
+		}
+		return now + 10 * 60 * 1000;
+	},
+
+	// SMTP 候选链发送：按 Brevo 专用 SMTP → 原 SMTP 顺序尝试，任一成功即落库返回。
+	// Brevo 超限会标记冷却并继续回退原 SMTP；冷却中的 Brevo 直接跳过；所有候选都失败时，
+	// 最后失败为 Brevo 超限则返回干净的超限提示，否则返回原始 SMTP 错误。
+	// 普通发送一次提交全部收件人，分开发送逐人调用。
+	async *sendSmtp(c, { separate, brevoSmtpConfig, smtpConfig, sendParams, saveParams }) {
+		// 构造候选链：Brevo 专用 → 原 SMTP；过滤空配置，按 host:port 去重避免重复投递。
+		const candidates = [];
+		const seen = new Set();
+		for (const cfg of [brevoSmtpConfig, smtpConfig]) {
+			if (!cfg || !cfg.host) continue;
+			const key = `${cfg.host}:${cfg.port}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			candidates.push({ config: cfg, isBrevo: smtpService.isBrevoHost(cfg.host) });
+		}
+		if (candidates.length === 0) {
 			throw new BizError(t('noSendProvider'));
 		}
+
 		const recipientGroups = separate
 			? sendParams.receiveEmail.map(address => [address])
 			: [sendParams.receiveEmail];
+
 		for (const receiveEmail of recipientGroups) {
-			let messageId;
-			const _s = Date.now();
-			try {
-				console.log(`[send-trace] smtp-send-start to=${receiveEmail.length} host=${smtpConfig.host}:${smtpConfig.port}`);
-				messageId = await smtpService.send(smtpConfig, { ...sendParams, receiveEmail });
-				console.log(`[send-trace] smtp-send-ok +${Date.now() - _s}ms`);
-			} catch (error) {
-				console.log(`[send-trace] smtp-send-fail +${Date.now() - _s}ms err=${error?.message || String(error)}`);
-				const message = t('smtpSendFail') + (error?.message || String(error));
+			let delivered = false;
+			let messageId = null;
+			let lastError = null;
+			let lastLimitType = null;
+			let lastIsBrevo = false;
+			let brevoCoolingSkipped = false;
+
+			for (const { config, isBrevo } of candidates) {
+				// 冷却中的 Brevo 直接跳过，避免每封邮件先吃一次超限错误。
+				if (isBrevo && await this.isBrevoCoolingDown(c, config.host)) {
+					brevoCoolingSkipped = true;
+					continue;
+				}
+				const _s = Date.now();
+				try {
+					console.log(`[send-trace] smtp-send-start to=${receiveEmail.length} host=${config.host}:${config.port} brevo=${isBrevo}`);
+					messageId = await smtpService.send(config, { ...sendParams, receiveEmail });
+					console.log(`[send-trace] smtp-send-ok +${Date.now() - _s}ms`);
+					delivered = true;
+					break;
+				} catch (error) {
+					lastError = error;
+					const limitType = smtpService.classifyRateLimit(error);
+					if (limitType) lastLimitType = limitType;
+					if (isBrevo) lastIsBrevo = true;
+					if (isBrevo && limitType) {
+						// Brevo 额度/频率超限：标记冷却，继续回退下一候选，而不是直接返回原始报错。
+						await this.markBrevoCooldown(c, config.host, limitType, error);
+						console.log(`[send-trace] smtp-brevo-limit type=${limitType} host=${config.host} -> fallback err=${error?.message || String(error)}`);
+					} else {
+						console.log(`[send-trace] smtp-send-fail +${Date.now() - _s}ms host=${config.host} err=${error?.message || String(error)}`);
+					}
+					// 继续尝试下一候选
+				}
+			}
+
+			if (!delivered) {
+				// 没有任何候选真正尝试过（全部因 Brevo 冷却被跳过）：Brevo 仍在冷却，返回干净超限提示。
+				let isBrevoLimit = !!(lastLimitType && lastIsBrevo);
+				let message;
+				if (!lastError && brevoCoolingSkipped) {
+					isBrevoLimit = true;
+					message = t('brevoRateLimit');
+				} else {
+					message = isBrevoLimit
+						? t('brevoRateLimit')
+						: t('smtpSendFail') + (lastError?.message || String(lastError));
+				}
 				if (!separate) {
-					throw new BizError(message);
+					throw isBrevoLimit ? new BizError(message, 403) : new BizError(message);
 				}
 				yield { error: { message } };
 				return;
 			}
+
 			// providerId 落库后，退信（DSN）可按 Message-ID 匹配到这条发件记录。
 			const _s2 = Date.now();
 			const emailResult = await this.saveSentEmail(c, { ...saveParams, receiveEmail, providerId: messageId });

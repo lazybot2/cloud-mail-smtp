@@ -35,6 +35,7 @@ const zh = {
 	resendSeparateAttachments: 'Resend 分开发送不能携带附件',
 	resendRateLimitNoSmtp: 'Resend 发件额度已用尽，且未配置 SMTP，请稍后重试或前往系统设置配置 SMTP',
 	smtpSendFail: 'SMTP 发送失败：',
+	brevoRateLimit: 'Brevo 发件额度或频率超限，请稍后重试',
 	pwdLengthLimit: '密码长度超出限制',
 	emailLengthLimit: '邮箱长度超出限制',
 	minEmailPrefix: '邮箱名至少{{msg}}位',
