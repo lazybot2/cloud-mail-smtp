@@ -145,6 +145,8 @@ const en = {
     roleDesc: 'Role',
     noSubject: 'No subject',
     recipient: 'To',
+    recipientEmail: 'Recipient email',
+    senderEmail: 'Sender email',
     cc: 'CC',
     bcc: 'BCC',
     delivered: 'Delivered',

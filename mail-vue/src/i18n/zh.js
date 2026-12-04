@@ -145,6 +145,8 @@ const zh = {
     roleDesc: '权限身份',
     noSubject: '无主题',
     recipient: '收件人',
+    recipientEmail: '收件人邮箱',
+    senderEmail: '发件人邮箱',
     cc: '抄送',
     bcc: '密送',
     delivered: '发送成功',

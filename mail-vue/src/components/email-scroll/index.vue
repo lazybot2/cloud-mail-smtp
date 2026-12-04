@@ -93,17 +93,17 @@
                     <span class="email-content" v-html="item.listHtml"></span>
                   </div>
                   <div class="user-info" v-if="showUserInfo">
-                    <div class="user">
+                    <div class="user" :title="t('recipientEmail')">
                       <span>
-                        <Icon icon="mynaui:user" width="20" height="20"/>
+                        <Icon icon="mdi:email-arrow-left" width="20" height="20"/>
                       </span>
-                      <span v-html="item.userEmailHtml"></span>
+                      <span v-html="item.recipientEmailHtml"></span>
                     </div>
-                    <div class="account">
+                    <div class="account" :title="t('senderEmail')">
                       <span>
-                        <Icon icon="mdi-light:email" width="20" height="20"/>
+                        <Icon icon="mdi:email-arrow-right" width="20" height="20"/>
                       </span>
-                      <span v-html="item.accountEmailHtml"></span>
+                      <span v-html="item.senderEmailHtml"></span>
                     </div>
                   </div>
                 </div>
@@ -938,12 +938,31 @@ function updateEmailStatus(payload) {
   }
 }
 
+// 收件人地址：收件邮件取 toEmail，发件邮件取 recipient JSON 中的地址
+function recipientAddress(email) {
+  if (email.type === 0 && email.toEmail) {
+    return email.toEmail;
+  }
+  try {
+    const recipients = JSON.parse(email.recipient || '[]');
+    if (Array.isArray(recipients)) {
+      const addresses = recipients.map(item => item?.address).filter(Boolean);
+      if (addresses.length) {
+        return addresses.join(', ');
+      }
+    }
+  } catch (e) {
+    // recipient 不是合法 JSON 时回退到 toEmail
+  }
+  return email.toEmail || '';
+}
+
 function applyHighlight(email) {
   email.nameHtml = renderHighlight(email.name);
   email.subjectHtml = renderHighlight(email.subject);
   email.listHtml = renderHighlight(email.listText || email.text);
-  email.userEmailHtml = renderHighlight(email.userEmail);
-  email.accountEmailHtml = renderHighlight(email.type === 0 ? email.toEmail : email.sendEmail);
+  email.recipientEmailHtml = renderHighlight(recipientAddress(email));
+  email.senderEmailHtml = renderHighlight(email.sendEmail);
 }
 
 watch(() => props.highlightText, () => {
