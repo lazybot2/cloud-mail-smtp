@@ -81,11 +81,14 @@ const brevoService = {
 		}
 	},
 
+	// Brevo 不同渠道/版本下 message-id 可能带或不带尖括号，字段名也可能变化；
+	// 统一归一化后多候选匹配，避免因格式差异导致状态永远匹配不上。
 	async webhooks(c, body) {
 		const event = body.event;
-		const messageId = body['message-id'];
+		const rawMessageId = body['message-id'] ?? body.messageId ?? body.message_id;
+		const bare = String(rawMessageId ?? '').trim().replace(/^<|>$/g, '');
 
-		if (!messageId) {
+		if (!bare) {
 			console.warn(`brevo webhook: missing message-id, event ${event}`);
 			return;
 		}
@@ -96,16 +99,21 @@ const brevoService = {
 		}
 
 		const params = {
-			resendEmailId: messageId,
 			status: mapped.status,
 			message: mapped.message !== undefined
 				? mapped.message
 				: JSON.stringify({ event, message: body.reason || body.detail || '', email: body.email || '' })
 		};
 
-		const emailRow = await emailService.updateEmailStatus(c, params);
+		const candidates = [...new Set([String(rawMessageId).trim(), bare, `<${bare}>`])].filter(Boolean);
+		let emailRow = null;
+		for (const candidate of candidates) {
+			emailRow = await emailService.updateEmailStatus(c, { ...params, resendEmailId: candidate });
+			if (emailRow) break;
+		}
+
 		if (!emailRow) {
-			console.warn(`brevo webhook: unknown message-id ${messageId}, event ${event}`);
+			console.warn(`brevo webhook: unknown message-id ${candidates.join(' | ')}, event ${event}, email ${body.email || ''}`);
 			return;
 		}
 
