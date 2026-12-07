@@ -71,6 +71,7 @@ const brevoService = {
 			case 'delivered':
 				return { status: emailConst.status.DELIVERED, message: null };
 			case 'opened':
+			case 'unique_opened':
 				return { status: emailConst.status.OPENED, message: null };
 			case 'complaint':
 				return { status: emailConst.status.COMPLAINED, message: null };
