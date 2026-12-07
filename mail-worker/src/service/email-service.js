@@ -1584,12 +1584,14 @@ const emailService = {
 		}
 
 		if (status === statusConst.DELIVERED) {
-			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED, statusConst.SUPPRESSED]));
+			// delivered 不回退已读(OPENED)，也不覆盖退信等终态失败态
+			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED, statusConst.SUPPRESSED, statusConst.OPENED]));
 		}
 
 		if (status === statusConst.OPENED) {
-			// opened 仅从 DELIVERED 迁移：避免未送达/已退信的邮件被标记为已读
-			condition = and(condition, eq(email.status, statusConst.DELIVERED));
+			// opened 隐含已送达：允许从 SENT/DELIVERED 迁移（应对 webhook 事件乱序，
+			// opened 可能先于 delivered 到达），但不覆盖退信/投诉/失败/抑制等终态
+			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED, statusConst.SUPPRESSED]));
 		}
 
 		const updated = await orm(c).update(email).set({
