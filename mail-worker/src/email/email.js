@@ -233,12 +233,44 @@ export async function email(message, env, ctx) {
 				}
 
 				// Cloudflare 出站到目标 MX（例如 mx3.qq.com）TLS 握手失败时，上面两条 Cloudflare 通道都会失败。
-				// 最后改用系统已配置的 SMTP（Brevo/自建）转发，走不同出口。
+				// 改用项目自有的发信通道（Resend / Brevo / 自建 SMTP），走不同出口。
+				let resendTokens = settingRow.resendTokens || {};
+				if (typeof resendTokens === 'string') {
+					try {
+						resendTokens = JSON.parse(resendTokens);
+					} catch (e) {
+						resendTokens = {};
+					}
+				}
+				const resendToken = resendTokens[emailUtils.getDomain(message.to)];
+
+				if (resendToken) {
+					try {
+						const result = await emailService.sendByResend(resendToken, {
+							accountEmail: message.to,
+							name: emailUtils.getName(message.to),
+							receiveEmail: [address],
+							ccEmail: [],
+							bccEmail: [],
+							subject: email.subject,
+							text: email.text,
+							html: email.html,
+							attachments: email.attachments || []
+						});
+						if (!result?.error) {
+							return;
+						}
+						console.error(`转发邮箱 ${address} Resend 失败：${result.error?.message || JSON.stringify(result.error)}`);
+					} catch (e) {
+						console.error(`转发邮箱 ${address} Resend 失败：${e?.name || ''} ${e?.message || '(无错误信息)'}`, e);
+					}
+				}
+
 				const smtpConfig = smtpService.getConfig(settingRow, message.to, 'brevoSmtpDomains')
 					|| smtpService.getConfig(settingRow, message.to);
 
 				if (!smtpConfig) {
-					console.error(`转发邮箱 ${address} 失败：未配置可用的 SMTP 通道`);
+					console.error(`转发邮箱 ${address} 失败：未配置可用的 Resend/SMTP 通道`);
 					return;
 				}
 
