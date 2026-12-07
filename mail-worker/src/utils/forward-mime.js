@@ -71,6 +71,7 @@ const forwardMime = {
 		const cc = formatAddressList(params.ccEmail);
 		const headers = [
 			`From: ${formatMailbox(params.accountEmail, params.name)}`,
+			...(params.replyTo ? [`Reply-To: ${formatMailbox(params.replyTo)}`] : []),
 			`To: ${recipients.join(', ')}`,
 			...(cc.length > 0 ? [`Cc: ${cc.join(', ')}`] : []),
 			`Subject: ${encodeMimeWord(params.subject || '')}`,

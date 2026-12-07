@@ -14,6 +14,7 @@ import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
 import { notifyMailWs, notifyMailStatusWs } from '../websocket/notify';
 import dsnUtils from '../utils/dsn-utils';
+import forwardMime from '../utils/forward-mime';
 
 export async function email(message, env, ctx) {
 
@@ -200,14 +201,32 @@ export async function email(message, env, ctx) {
 		//转发到其他邮箱
 		if (forwardStatus === settingConst.forwardStatus.OPEN && forwardEmail) {
 
-			const emails = forwardEmail.split(',');
+			const emails = forwardEmail.split(',').map(item => item.trim()).filter(Boolean);
 
-			await Promise.all(emails.map(async email => {
+			await Promise.all(emails.map(async address => {
 
 				try {
-					await message.forward(email);
+					await message.forward(address);
+					return;
 				} catch (e) {
-					console.error(`转发邮箱 ${email} 失败：`, e);
+					console.error(`转发邮箱 ${address} 失败：${e?.name || ''} ${e?.message || '(无错误信息)'}`, e);
+				}
+
+				// message.forward 依赖 Email Routing 的目标地址校验和邮件运行时状态，失败时可能不带错误文案。
+				// 此时改用 send_email 绑定，按已解析内容重建邮件投递，保证转发不丢信。
+				try {
+					await forwardMime.send(env.forward, {
+						accountEmail: message.to,
+						name: emailUtils.getName(message.to),
+						replyTo: fromAddress,
+						receiveEmail: [{ address, name: '' }],
+						subject: email.subject,
+						text: email.text,
+						html: email.html,
+						attachments: await emailService.toCloudflareAttachments(email.attachments || [])
+					}, address);
+				} catch (e) {
+					console.error(`转发邮箱 ${address} 失败：${e?.name || ''} ${e?.message || '(无错误信息)'}`, e);
 				}
 
 			}));
