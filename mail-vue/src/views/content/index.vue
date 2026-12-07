@@ -38,9 +38,11 @@
                 <div>{{ formatDetailDate(email.createTime) }}</div>
               </div>
             </div>
+            <el-alert v-if="email.status === 2" :closable="false" :title="$t('delivered')" class="email-msg" type="success" show-icon />
             <el-alert v-if="email.status === 3" :closable="false" :title="toMessage(email.message)" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 4" :closable="false" :title="$t('complained')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 5" :closable="false" :title="$t('delayed')" class="email-msg" type="warning" show-icon />
+            <el-alert v-if="email.status === 8" :closable="false" :title="toMessage(email.message) || $t('failed')" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 9" :closable="false" :title="email.message || $t('suppressed')" class="email-msg" type="warning" show-icon />
           </div>
           <el-scrollbar class="htm-scrollbar" :class="!email.attList?.length ? 'bottom-distance' : ''">

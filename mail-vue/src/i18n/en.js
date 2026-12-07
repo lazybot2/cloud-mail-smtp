@@ -154,6 +154,7 @@ const en = {
     delayed: 'Delayed',
     bounced: 'Bounced',
     suppressed: 'Suppressed',
+    failed: 'Failed',
     attachments: 'Attachments',
     attCount: 'Total {total}',
     emailCount: 'Total {total}',

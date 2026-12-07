@@ -79,6 +79,8 @@ const brevoService = {
 				return { status: emailConst.status.BOUNCED };
 			case 'deferred':
 				return { status: emailConst.status.DELAYED, message: null };
+			case 'error':
+				return { status: emailConst.status.FAILED };
 			default:
 				// request/sent/opened/clicked/unsubscribed 等不影响发送状态，忽略
 				return null;
