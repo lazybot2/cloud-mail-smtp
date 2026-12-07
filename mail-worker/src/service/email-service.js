@@ -1715,9 +1715,6 @@ const emailService = {
 				emailRow.attList = atts;
 			});
 		}
-
-		// 完整邮件查询：给附件后，把正文外链图改成 /proxy?url=。
-		await proxyService.rewriteList(c, list);
 	},
 
 	async restoreByUserId(c, userId) {

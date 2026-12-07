@@ -1,4 +1,7 @@
 import { parseHTML } from 'linkedom';
+import { and, eq, or, sql } from 'drizzle-orm';
+import orm from '../entity/orm';
+import email from '../entity/email';
 import settingService from './setting-service';
 import emailUtils from '../utils/email-utils';
 
@@ -73,22 +76,6 @@ const proxyService = {
 		return this.applyRewrite(html, this.rewriter(await this.signingKey(c.env), r2Domain), r2Domain);
 	},
 
-	// 批量改写邮件列表的 content，R2 域名只查一次。
-	async rewriteList(c, list) {
-		if (!list?.length) {
-			return list;
-		}
-		const { r2Domain } = await settingService.query(c);
-		const rewriteUrl = this.rewriter(await this.signingKey(c.env), r2Domain);
-		for (const item of list) {
-			if (!item.content) {
-				continue;
-			}
-			item.content = await this.applyRewrite(item.content, rewriteUrl, r2Domain);
-		}
-		return list;
-	},
-
 	// 发出邮件前把 /proxy?url= 还原成原始外链，避免引用正文把代理地址带给收件人。
 	restoreHtml(html) {
 		if (!html) {
@@ -97,28 +84,70 @@ const proxyService = {
 		return this.applyRestore(html);
 	},
 
-	// Worker 入口 /proxy：验签后代拉，只返回允许的图片类型。
-	async fetchImage(env, params) {
+	// Worker 入口 /proxy：校验来源后代拉，只返回允许的图片类型。
+	// 前端改写链接带 emailId：确认该邮件正文确实包含目标地址，避免逐条链接签名。
+	// 旧签名链接（Telegram 预览）继续按 exp + sig 校验。
+	async fetchImage(c, params) {
 		const rawUrl = params.get('url');
+		if (!rawUrl) {
+			return new Response(null, { status: 403 });
+		}
+
+		const emailId = params.get('emailId');
+
+		if (/^[1-9]\d{0,12}$/.test(emailId || '')) {
+			try {
+				const target = this.proxyTarget(rawUrl);
+				if (!target) {
+					return new Response(null, { status: 400 });
+				}
+				const sourceForms = [rawUrl, rawUrl.replace(/&/g, '&amp;'), rawUrl.replace(/^https:/i, '')];
+				const match = await orm(c).select({ emailId: email.emailId }).from(email)
+					.where(and(
+						eq(email.emailId, Number(emailId)),
+						or(...sourceForms.map(source => sql`instr(${email.content}, ${source}) > 0`))
+					))
+					.limit(1)
+					.get();
+				if (!match) {
+					return new Response(null, { status: 403 });
+				}
+				return this.fetchValidatedImage(target);
+			} catch {
+				return new Response(null, { status: 502 });
+			}
+		}
+
 		const exp = params.get('exp');
 		const signature = this.decodeSignature(params.get('sig'));
-		if (!rawUrl || !/^[1-9]\d{0,12}$/.test(exp) || Number(exp) <= Math.floor(Date.now() / 1000) ||
+		if (!/^[1-9]\d{0,12}$/.test(exp) || Number(exp) <= Math.floor(Date.now() / 1000) ||
 			!signature) {
 			return new Response(null, { status: 403 });
 		}
 		try {
 
-			const key = await this.signingKey(env);
+			const key = await this.signingKey(c.env);
 			const valid = await crypto.subtle.verify('HMAC', key, signature, this.signatureInput(rawUrl, exp));
 			if (!valid) {
 				return new Response(null, { status: 403 });
 			}
 
-			let target = this.proxyTarget(rawUrl);
+			const target = this.proxyTarget(rawUrl);
 
 			if (!target) {
 				return new Response(null, { status: 400 });
 			}
+
+			return this.fetchValidatedImage(target);
+		} catch {
+			return new Response(null, { status: 502 });
+		}
+	},
+
+	async fetchValidatedImage(initialTarget) {
+		try {
+
+			let target = initialTarget;
 
 			const requestOptions = {
 				redirect: 'manual',
