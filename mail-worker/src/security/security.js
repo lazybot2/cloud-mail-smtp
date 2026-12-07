@@ -165,8 +165,8 @@ app.use('*', async (c, next) => {
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 	}
 
-	// 子邮箱 token 仅允许邮件类接口（收发/查看），拒绝管理类操作，降低泄露风险。
-	if (isPrimary === false && !path.startsWith('/email/')) {
+	// 子邮箱 token 仅允许邮件类接口（收发/查看）和只读的自身信息查询，拒绝管理类操作，降低泄露风险。
+	if (isPrimary === false && !path.startsWith('/email/') && path !== '/my/loginUserInfo') {
 		throw new BizError(t('subEmailApiOnly'), 403);
 	}
 

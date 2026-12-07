@@ -32,18 +32,29 @@ const userService = {
 			throw new BizError(t('authExpired'), 401);
 		}
 
+		// 子邮箱 token 返回其绑定的子邮箱账号，而不是主邮箱，保证身份一致。
+		const isPrimary = userContext.getIsPrimary(c);
+		const tokenAccountId = userContext.getAccountId(c);
+
+		const accountPromise = isPrimary
+			? accountService.selectByEmailIncludeDel(c, userRow.email)
+			: accountService.selectById(c, tokenAccountId);
+
 		const [account, roleRow, permKeys] = await Promise.all([
-			accountService.selectByEmailIncludeDel(c, userRow.email),
+			accountPromise,
 			roleService.selectById(c, userRow.type),
-			userRow.email === c.env.admin ? Promise.resolve(['*']) : permService.userPermKeys(c, userId)
+			isPrimary
+				? (userRow.email === c.env.admin ? Promise.resolve(['*']) : permService.userPermKeys(c, userId))
+				: Promise.resolve([])
 		]);
 
 		const user = {};
 		user.userId = userRow.userId;
 		user.sendCount = userRow.sendCount;
-		user.email = userRow.email;
+		user.email = account ? account.email : userRow.email;
 		user.account = account;
-		user.name = account.name;
+		user.name = account ? account.name : userRow.email;
+		user.isPrimary = isPrimary;
 		user.permKeys = permKeys;
 		user.role = roleRow;
 		user.type = userRow.type;
