@@ -50,7 +50,8 @@ export const emailConst = {
 		SAVING: 6,
 		NOONE: 7,
 		FAILED: 8,
-		SUPPRESSED: 9
+		SUPPRESSED: 9,
+		OPENED: 10
 	},
 	unread: {
 		UNREAD: 0,

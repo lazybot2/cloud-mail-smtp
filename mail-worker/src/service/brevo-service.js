@@ -70,6 +70,8 @@ const brevoService = {
 		switch (event) {
 			case 'delivered':
 				return { status: emailConst.status.DELIVERED, message: null };
+			case 'opened':
+				return { status: emailConst.status.OPENED, message: null };
 			case 'complaint':
 				return { status: emailConst.status.COMPLAINED, message: null };
 			case 'hard_bounce':

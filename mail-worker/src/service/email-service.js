@@ -1587,6 +1587,11 @@ const emailService = {
 			condition = and(condition, notInArray(email.status, [statusConst.BOUNCED, statusConst.COMPLAINED, statusConst.FAILED, statusConst.SUPPRESSED]));
 		}
 
+		if (status === statusConst.OPENED) {
+			// opened 仅从 DELIVERED 迁移：避免未送达/已退信的邮件被标记为已读
+			condition = and(condition, eq(email.status, statusConst.DELIVERED));
+		}
+
 		const updated = await orm(c).update(email).set({
 			status: status,
 			message: message

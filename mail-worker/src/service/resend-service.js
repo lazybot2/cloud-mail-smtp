@@ -89,6 +89,9 @@ const resendService = {
 		if (type === 'email.delivered') {
 			params.status = emailConst.status.DELIVERED
 			params.message = null
+		} else if (type === 'email.opened') {
+			params.status = emailConst.status.OPENED
+			params.message = null
 		} else if (type === 'email.complained') {
 			params.status = emailConst.status.COMPLAINED
 			params.message = null

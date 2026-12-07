@@ -155,6 +155,7 @@ const zh = {
     bounced: '发送失败',
     suppressed: '发送被抑制',
     failed: '发送异常',
+    opened: '已读',
     attachments: '附件列表',
     attCount: '共 {total} 个',
     emailCount: '共 {total} 封',

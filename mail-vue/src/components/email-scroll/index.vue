@@ -256,6 +256,7 @@ const statusIconMap = {
   3: { icon: 'bi:send-x-fill', color: '#F56C6C', contentKey: 'bounced' },
   8: { icon: 'bi:send-exclamation-fill', color: '#F56C6C', contentKey: 'failed' },
   9: { icon: 'bi:send-slash-fill', color: '#FBBD08', contentKey: 'suppressed' },
+  10: { icon: 'bi:envelope-open-fill', color: '#51C76B', contentKey: 'opened' },
   4: { icon: 'bi:send-exclamation-fill', color: '#FBBD08', contentKey: 'complained' },
   5: { icon: 'bi:send-arrow-up-fill', color: '#FBBD08', contentKey: 'delayed' },
   6: { icon: 'mdi:email-lock', color: '#909399', contentKey: 'saving' },
