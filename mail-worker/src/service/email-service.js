@@ -135,13 +135,17 @@ const emailService = {
 
 		const listQuery = query.limit(size).all();
 
-		const totalQuery = orm(c).select({ total: count() }).from(email)
-			.innerJoin(
-				account,
-				eq(account.accountId, email.accountId)
-			)
-			.where(and(...countFilters))
-			.get();
+		// count 只在首屏摘要请求里需要：完整列表不展示总数，翻页时总数不变。
+		const needTotal = !full && !emailId;
+		const totalQuery = needTotal
+			? orm(c).select({ total: count() }).from(email)
+				.innerJoin(
+					account,
+					eq(account.accountId, email.accountId)
+				)
+				.where(and(...countFilters))
+				.get()
+			: null;
 
 		const latestEmailQuery = orm(c).select({
 			emailId: email.emailId,
@@ -177,25 +181,37 @@ const emailService = {
 			}
 		}
 
-		return { list, total: totalRow.total, latestEmail };
+		return { list, total: totalRow?.total, latestEmail };
 	},
 
 	toListText(item) {
-		const raw = emailUtils.formatText(item.text) || this.stripHtml(item.content);
-		return raw.replace(/\s+/g, ' ').trim().slice(0, EMAIL_LIST_TEXT_LEN);
+		const limit = EMAIL_LIST_TEXT_LEN;
+		if (item.text) {
+			const text = emailUtils.formatText(item.text).replace(/\s+/g, ' ').trim();
+			if (text) {
+				return text.slice(0, limit);
+			}
+		}
+		return this.stripHtml(item.content, limit);
 	},
 
 	// 列表摘要只需一段纯文本，用正则去标签，避免为每封邮件构建 DOM。
-	stripHtml(html) {
+	// 空白压缩与实体解码只处理摘要长度附近的前缀，大正文不再整篇多扫两遍。
+	stripHtml(html, limit = EMAIL_LIST_TEXT_LEN) {
 		if (!html) {
 			return '';
 		}
-		return emailUtils.decodeEntities(String(html)
+		const text = String(html)
 			.replace(/<!--[\s\S]*?-->/g, ' ')
 			.replace(/<(head|style|script|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
-			.replace(/<[^>]*>/g, ' '))
-			.replace(/\s+/g, ' ')
-			.trim();
+			.replace(/<[^>]*>/g, ' ');
+		const prefixLen = Math.max(limit * 8, 2048);
+		let plain = emailUtils.decodeEntities(text.slice(0, prefixLen)).replace(/\s+/g, ' ').trim();
+		// 标签密集的邮件前 2.4KB 可能凑不满摘要，此时再压缩全文。
+		if (plain.length < limit && text.length > prefixLen) {
+			plain = emailUtils.decodeEntities(text).replace(/\s+/g, ' ').trim();
+		}
+		return plain.slice(0, limit);
 	},
 
 	applyListText(list) {
@@ -1636,14 +1652,17 @@ const emailService = {
 			.leftJoin(user, eq(email.userId, user.userId));
 		if (listWhere) query.where(listWhere);
 
+		// count 只在首屏摘要请求里需要：完整列表不展示总数，翻页时总数不变。
+		const needTotal = !full && !emailId;
+
 		// count 不搜用户时无需 join user
-		const queryCount = userEmail || searchUser
+		const queryCount = !needTotal ? null : (userEmail || searchUser
 			? orm(c).select({ total: count() })
 				.from(email)
 				.leftJoin(user, eq(email.userId, user.userId))
 			: orm(c).select({ total: count() })
-				.from(email);
-		if (countWhere) queryCount.where(countWhere);
+				.from(email));
+		if (needTotal && countWhere) queryCount.where(countWhere);
 
 		if (timeSort) {
 			query.orderBy(asc(email.emailId));
@@ -1652,7 +1671,7 @@ const emailService = {
 		}
 
 		const listQuery = query.limit(size).all();
-		const totalQuery = queryCount.get();
+		const totalQuery = needTotal ? queryCount.get() : null;
 		const latestEmailQuery = orm(c).select({
 			emailId: email.emailId,
 			accountId: email.accountId,
@@ -1677,7 +1696,7 @@ const emailService = {
 			}
 		}
 
-		return { list: list, total: totalRow.total, latestEmail };
+		return { list: list, total: totalRow?.total, latestEmail };
 	},
 
 	async allEmailLatest(c, params) {

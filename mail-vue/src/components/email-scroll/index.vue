@@ -892,7 +892,10 @@ function getEmailList(refresh = false) {
     noLoading.value = data.list.length < queryParam.size;
     followLoading.value = data.list.length >= queryParam.size;
 
-    total.value = data.total;
+    // 完整列表和翻页请求不再返回 total，保留首屏统计值。
+    if (data.total != null) {
+      total.value = data.total;
+    }
     return true;
   }).finally(() => {
     loading.value = false
