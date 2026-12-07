@@ -162,6 +162,7 @@ const en = {
     loginBtn: 'Sign in',
     regBtn: 'Sign up',
     loginTitle: 'Sign in to your account to access email',
+    primaryEmailLoginHint: 'Sign in on the web with your primary email; sub-emails are for API use only',
     regTitle: 'Sign up for an account to use email',
     confirmPwd: 'Confirm password',
     regKeyOptional: 'Invite code (Optional)',

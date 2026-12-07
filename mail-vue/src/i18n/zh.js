@@ -162,6 +162,7 @@ const zh = {
     loginBtn: '登录',
     regBtn: '注册',
     loginTitle: '输入账号信息以开始使用邮箱系统',
+    primaryEmailLoginHint: '网页端请使用主邮箱登录，子邮箱仅可用于 API',
     regTitle: '输入账号密码以开始注册邮箱系统',
     confirmPwd: '确认密码',
     regKeyOptional: '注册码（可选）',

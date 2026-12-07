@@ -50,6 +50,7 @@ const zh = {
 	regKeyExpire: '注册码已过期',
 	emailAndPwdEmpty: '邮箱和密码不能为空',
 	notExistUser: '输入的邮箱不存在',
+	subEmailWebLogin: '请使用主邮箱登录网页端，子邮箱仅支持通过 API 获取令牌',
 	isDelUser: '该邮箱已被注销',
 	isBanUser: '该邮箱已被禁用',
 	regKeyUseCount: '使用次数不能为空',

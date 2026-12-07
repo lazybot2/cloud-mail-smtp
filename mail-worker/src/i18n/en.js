@@ -50,6 +50,7 @@ const en = {
 	regKeyExpire: 'Invite code has expired',
 	emailAndPwdEmpty: 'Email and password cannot be empty',
 	notExistUser: 'Email does not exist',
+	subEmailWebLogin: 'Please sign in on the web with your primary email; sub-emails can only obtain a token via the API',
 	isDelUser: 'This email has been deleted',
 	isBanUser: 'This email has been banned',
 	regKeyUseCount: 'Usage count cannot be empty',

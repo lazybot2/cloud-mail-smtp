@@ -234,6 +234,25 @@ const loginService = {
 		return null;
 	},
 
+	// 是否为浏览器前端登录：同源请求会带与站点一致的 Origin/Referer；
+	// curl、脚本等 API 客户端不带或带不同来源，按 API 调用处理。
+	isFrontendRequest(c) {
+		const selfOrigin = new URL(c.req.url).origin;
+		const origin = c.req.header('Origin');
+		if (origin) {
+			return origin === selfOrigin;
+		}
+		const referer = c.req.header('Referer');
+		if (referer) {
+			try {
+				return new URL(referer).origin === selfOrigin;
+			} catch (e) {
+				return false;
+			}
+		}
+		return false;
+	},
+
 	async login(c, params, noVerifyPwd = false) {
 
 		const { email, password, token } = params;
@@ -266,6 +285,11 @@ const loginService = {
 
 		if (!await cryptoUtils.verifyPassword(password, userRow.salt, userRow.password) && !noVerifyPwd) {
 			throw new BizError(t('IncorrectPwd'));
+		}
+
+		// 前端网页登录只允许主邮箱；子邮箱仅可通过 API 获取 token 并收发/查看邮件。
+		if (!noVerifyPwd && this.isFrontendRequest(c) && email.toLowerCase() !== userRow.email.toLowerCase()) {
+			throw new BizError(t('subEmailWebLogin'));
 		}
 
 		const uuid = uuidv4();

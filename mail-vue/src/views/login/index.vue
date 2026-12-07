@@ -42,6 +42,7 @@
               </div>
             </template>
           </el-input>
+          <div v-if="show === 'login'" class="login-hint">{{ $t('primaryEmailLoginHint') }}</div>
           <el-input v-model="form.password" :placeholder="$t('password')" type="password" autocomplete="off" @keyup.enter="submit">
           </el-input>
           <div id="login-turnstile">
@@ -706,6 +707,13 @@ function submitRegister() {
     margin-top: 5px;
     margin-bottom: 18px;
     color: var(--form-desc-color);
+  }
+
+  .login-hint {
+    margin-top: -10px;
+    margin-bottom: 18px;
+    font-size: 12px;
+    color: var(--el-text-color-secondary);
   }
 
   .form-title {
