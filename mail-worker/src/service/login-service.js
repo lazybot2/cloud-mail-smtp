@@ -292,8 +292,19 @@ const loginService = {
 			throw new BizError(t('subEmailWebLogin'));
 		}
 
+		// 绑定登录使用的邮箱账号：子邮箱 token 与主邮箱 token 身份分离，
+		// 发件时 from 锁定为该账号，且子邮箱 token 仅允许邮件类接口。
+		const loginAccount = await accountService.selectByEmailIncludeDel(c, email);
+		const isPrimary = email.toLowerCase() === userRow.email.toLowerCase();
+
 		const uuid = uuidv4();
-		const jwt = await JwtUtils.generateToken(c,{ userId: userRow.userId, token: uuid, gen: constant.AUTH_GEN });
+		const jwt = await JwtUtils.generateToken(c, {
+			userId: userRow.userId,
+			accountId: loginAccount ? loginAccount.accountId : null,
+			isPrimary,
+			token: uuid,
+			gen: constant.AUTH_GEN
+		});
 
 		let authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userRow.userId, { type: 'json' });
 

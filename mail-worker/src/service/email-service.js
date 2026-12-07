@@ -29,6 +29,7 @@ import verifyUtils from '../utils/verify-utils';
 import { notifyMailWsFromContext } from '../websocket/notify';
 import proxyService from './proxy-service';
 import smtpService from './smtp-service';
+import userContext from '../security/user-context';
 
 const emailService = {
 
@@ -462,6 +463,16 @@ const emailService = {
 			subject, //邮件标题
 			attachments = [] //附件
 		} = params;
+
+		// 子邮箱 token：发件身份锁定为登录时的子邮箱，忽略调用方传入的 accountId，
+		// 确保用子邮箱 API 登录后发件人显示为子邮箱。
+		if (!userContext.getIsPrimary(c)) {
+			const tokenAccountId = userContext.getAccountId(c);
+			if (!tokenAccountId) {
+				throw new BizError(t('senderAccountNotExist'));
+			}
+			accountId = tokenAccountId;
+		}
 
 		receiveEmail = this.normalizeAddressList(receiveEmail);
 		ccEmail = this.normalizeAddressList(ccEmail);

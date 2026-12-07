@@ -125,7 +125,7 @@ app.use('*', async (c, next) => {
 		throw new BizError(t('authExpired'), 401);
 	}
 
-	const { userId, token } = result;
+	const { userId, token, accountId, isPrimary } = result;
 	const authInfo = await c.env.kv.get(KvConst.AUTH_INFO + userId, { type: 'json' });
 
 	if (!authInfo) {
@@ -165,7 +165,14 @@ app.use('*', async (c, next) => {
 		await c.env.kv.put(KvConst.AUTH_INFO + userId, JSON.stringify(authInfo), { expirationTtl: constant.TOKEN_EXPIRE });
 	}
 
-	c.set('user',authInfo.user)
+	// 子邮箱 token 仅允许邮件类接口（收发/查看），拒绝管理类操作，降低泄露风险。
+	if (isPrimary === false && !path.startsWith('/email/')) {
+		throw new BizError(t('subEmailApiOnly'), 403);
+	}
+
+	c.set('user', authInfo.user);
+	c.set('accountId', accountId);
+	c.set('isPrimary', isPrimary !== false);
 
 	return await next();
 });
