@@ -221,6 +221,19 @@ const loginService = {
 		return { type: regKeyRow.roleId, regKeyId: regKeyRow.regKeyId };
 	},
 
+	async resolveUserByEmail(c, email) {
+		// 主邮箱直接匹配 user 表；多号模式下子邮箱只存在于 account 表，需反查所属用户
+		let userRow = await userService.selectByEmailIncludeDel(c, email);
+		if (userRow) {
+			return userRow;
+		}
+		const accountRow = await accountService.selectByEmailIncludeDel(c, email);
+		if (accountRow && accountRow.isDel !== isDel.DELETE) {
+			return await userService.selectByIdIncludeDel(c, accountRow.userId);
+		}
+		return null;
+	},
+
 	async login(c, params, noVerifyPwd = false) {
 
 		const { email, password, token } = params;
@@ -237,7 +250,7 @@ const loginService = {
 			}
 		}
 
-		const userRow = await userService.selectByEmailIncludeDel(c, email);
+		const userRow = await this.resolveUserByEmail(c, email);
 
 		if (!userRow) {
 			throw new BizError(t('notExistUser'));
