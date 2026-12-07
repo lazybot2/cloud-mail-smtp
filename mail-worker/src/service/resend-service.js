@@ -35,6 +35,7 @@ const resendService = {
 
 		const secret = c.env.resend_webhook_secret;
 		if (!secret) {
+			console.log('[resend-webhook] verify: secret not configured, skip signature check');
 			return true;
 		}
 
@@ -58,7 +59,7 @@ const resendService = {
 		const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 		const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${id}.${timestamp}.${rawBody}`)));
 
-		return signature.split(' ').some(item => {
+		const ok = signature.split(' ').some(item => {
 			const [version, value] = item.split(',');
 			if (version !== 'v1' || !value) {
 				return false;
@@ -66,11 +67,14 @@ const resendService = {
 			const provided = this.bytesFromBase64(value);
 			return provided ? this.timingSafeEqual(provided, expected) : false;
 		});
+		console.log(`[resend-webhook] verify: secret configured, signature ${ok ? 'OK' : 'MISMATCH'}`);
+		return ok;
 	},
 
 	async webhooks(c, body) {
 
 		const { type, data } = body;
+		console.log(`[resend-webhook] recv type=${type} email_id=${data?.email_id ?? '(none)'}`);
 
 		if (!data?.email_id) {
 			console.warn(`resend webhook: missing email_id, type ${type}`);
@@ -105,6 +109,7 @@ const resendService = {
 		} else {
 			// 其余事件（email.sent/opened/clicked 等）不影响发送状态，直接忽略，
 			// 避免把已送达/退信的记录重置回「已发送」。
+			console.log(`[resend-webhook] ignore type=${type} (does not affect send status)`);
 			return;
 		}
 
@@ -117,6 +122,7 @@ const resendService = {
 			return;
 		}
 
+		console.log(`[resend-webhook] matched emailId=${emailRow.emailId} type=${type} -> status=${emailRow.status} (target=${params.status})`);
 		// 仅当状态真正生效时推送；被迁移保护拦下的重复/过期事件不打扰前端。
 		if (emailRow.status === params.status) {
 			notifyMailStatusWsFromContext(c, emailRow);

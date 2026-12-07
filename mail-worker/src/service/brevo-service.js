@@ -38,10 +38,12 @@ const brevoService = {
 	async verify(c, rawBody) {
 		const secret = c.env.brevo_webhook_secret;
 		if (!secret) {
+			console.log('[brevo-webhook] verify: secret not configured, skip signature check');
 			return true;
 		}
 
 		const signature = c.req.header('x-mailin-signature') || c.req.header('x-brevo-signature');
+		console.log(`[brevo-webhook] verify: secret configured, signature header=${signature ? 'present' : 'MISSING'}`);
 		if (!signature) {
 			// secret 已配置则强制校验：未收到签名头说明来源不可信，直接拒绝
 			console.warn('brevo webhook: secret 已配置但未收到签名头，已拒绝');
@@ -57,7 +59,9 @@ const brevoService = {
 		const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
 		const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
 		const provided = this.bytesFromHex(signature);
-		return provided ? this.timingSafeEqual(provided, expected) : false;
+		const ok = provided ? this.timingSafeEqual(provided, expected) : false;
+		console.log(`[brevo-webhook] verify: signature ${ok ? 'OK' : 'MISMATCH'}`);
+		return ok;
 	},
 
 	// Brevo 事件类型 → 系统状态映射
@@ -86,6 +90,7 @@ const brevoService = {
 	async webhooks(c, body) {
 		const event = body.event;
 		const rawMessageId = body['message-id'] ?? body.messageId ?? body.message_id;
+		console.log(`[brevo-webhook] recv event=${event} message-id=${rawMessageId ?? '(none)'} email=${body.email ?? ''}`);
 		const bare = String(rawMessageId ?? '').trim().replace(/^<|>$/g, '');
 
 		if (!bare) {
@@ -95,6 +100,7 @@ const brevoService = {
 
 		const mapped = this.mapStatus(event);
 		if (!mapped) {
+			console.log(`[brevo-webhook] ignore event=${event} (no status mapping, does not affect send status)`);
 			return;
 		}
 
@@ -117,6 +123,7 @@ const brevoService = {
 			return;
 		}
 
+		console.log(`[brevo-webhook] matched emailId=${emailRow.emailId} event=${event} -> status=${emailRow.status} (target=${params.status})`);
 		if (emailRow.status === params.status) {
 			notifyMailStatusWsFromContext(c, emailRow);
 		}
