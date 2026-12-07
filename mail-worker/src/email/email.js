@@ -15,10 +15,13 @@ import webhookService from '../service/webhook-service';
 import { notifyMailWs, notifyMailStatusWs } from '../websocket/notify';
 import dsnUtils from '../utils/dsn-utils';
 import forwardMime from '../utils/forward-mime';
+import smtpService from '../service/smtp-service';
 
 export async function email(message, env, ctx) {
 
 	try {
+
+		const settingRow = await settingService.query({ env });
 
 		const {
 			receive,
@@ -39,7 +42,7 @@ export async function email(message, env, ctx) {
 			blackFrom,
 			aiCode,
 			aiCodeFilter
-		} = await settingService.query({ env });
+		} = settingRow;
 
 		if (receive === settingConst.receive.CLOSE) {
 			message.setReject('Service suspended');
@@ -227,6 +230,30 @@ export async function email(message, env, ctx) {
 					}, address);
 				} catch (e) {
 					console.error(`转发邮箱 ${address} 失败：${e?.name || ''} ${e?.message || '(无错误信息)'}`, e);
+				}
+
+				// Cloudflare 出站到目标 MX（例如 mx3.qq.com）TLS 握手失败时，上面两条 Cloudflare 通道都会失败。
+				// 最后改用系统已配置的 SMTP（Brevo/自建）转发，走不同出口。
+				const smtpConfig = smtpService.getConfig(settingRow, message.to, 'brevoSmtpDomains')
+					|| smtpService.getConfig(settingRow, message.to);
+
+				if (!smtpConfig) {
+					console.error(`转发邮箱 ${address} 失败：未配置可用的 SMTP 通道`);
+					return;
+				}
+
+				try {
+					await smtpService.send(smtpConfig, {
+						accountEmail: message.to,
+						name: emailUtils.getName(message.to),
+						receiveEmail: [address],
+						subject: email.subject,
+						text: email.text,
+						html: email.html,
+						attachments: email.attachments || []
+					});
+				} catch (e) {
+					console.error(`转发邮箱 ${address} SMTP 失败：${e?.name || ''} ${e?.message || '(无错误信息)'}`, e);
 				}
 
 			}));
