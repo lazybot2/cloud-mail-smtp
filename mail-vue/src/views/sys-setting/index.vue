@@ -925,7 +925,7 @@ Authorization: &lt;secret&gt;</pre>
           </div>
         </form>
       </el-dialog>
-      <el-dialog v-model="brevoSmtpShow" :title="t('brevoSmtpSetting')" width="340" @closed="resetBrevoSmtpForm">
+      <el-dialog v-model="brevoSmtpShow" :title="t('brevoSmtpSetting')" width="440" @closed="resetBrevoSmtpForm">
         <form @submit.prevent>
           <el-select style="width: 100%; margin-bottom: 8px" v-model="brevoSmtp.domain" @change="changeBrevoSmtpDomain">
             <el-option v-for="domain in brevoSmtpDomainOptions" :key="domain" :value="domain" :label="'@' + domain"/>
@@ -978,12 +978,13 @@ Authorization: &lt;secret&gt;</pre>
                     v-model="brevoSmtp.keepaliveTo" @keyup.enter="sendBrevoKeepaliveManual"/>
           <div class="force-path-style" style="margin-top: 4px">
             <div class="force-path-style-left">
-              <span>{{ t('brevoKeepaliveManual') }}</span>
+              <span style="white-space: nowrap">{{ t('brevoKeepaliveManual') }}</span>
               <el-tooltip effect="dark" :content="$t('brevoKeepaliveManualDesc')">
                 <Icon class="warning" icon="fe:warning" width="18" height="18"/>
               </el-tooltip>
             </div>
             <el-button type="primary" plain size="small" :loading="brevoKeepaliveSending"
+                       style="width: auto; flex-shrink: 0; margin-top: 0"
                        :disabled="!brevoSmtp.domain || !brevoSmtp.host || !String(brevoSmtp.keepaliveTo || '').trim()"
                        @click="sendBrevoKeepaliveManual">{{ t('brevoKeepaliveSendBtn') }}</el-button>
           </div>
