@@ -328,6 +328,9 @@ const userService = {
 			.where(eq(user.userId, userId))
 			.run();
 
+		// 用户角色变更后，清除该用户的权限缓存。
+		await permService.invalidateUserPerm(c, userId);
+
 	},
 
 	async incrUserSendCount(c, quantity, userId) {
@@ -344,6 +347,8 @@ const userService = {
 			.set({ type })
 			.where(eq(user.type, curType))
 			.run();
+		// 原角色 curType 下的用户已迁移到新角色，清除其权限缓存。
+		await permService.invalidateRolePerms(c, curType);
 	},
 
 	async initAdmin(c) {

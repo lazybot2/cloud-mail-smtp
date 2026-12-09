@@ -6,6 +6,7 @@ import rolePerm from '../entity/role-perm';
 import perm from '../entity/perm';
 import { permConst, roleConst } from '../const/entity-const';
 import userService from './user-service';
+import permService from './perm-service';
 import user from '../entity/user';
 import verifyUtils from '../utils/verify-utils';
 import { t } from '../i18n/i18n.js';
@@ -89,6 +90,9 @@ const roleService = {
 			const rolePermList = permIds.map(permId => ({ permId, roleId: roleId }));
 			await orm(c).insert(rolePerm).values(rolePermList).run();
 		}
+
+		// 角色权限变更后，清除该角色下所有用户的权限缓存。
+		await permService.invalidateRolePerms(c, roleId);
 
 	},
 

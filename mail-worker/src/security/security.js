@@ -143,16 +143,23 @@ app.use('*', async (c, next) => {
 
 	if (permIndex > -1) {
 
-		const permKeys = await permService.userPermKeys(c, authInfo.user.userId);
+		// 管理员拥有全部权限，跳过权限缓存查询与校验。
+		const isAdmin = authInfo.user.email === c.env.admin;
 
-		const userPaths = permKeyToPaths(permKeys);
+		if (!isAdmin) {
 
-		const userPermIndex = userPaths.findIndex(item => {
-			return path.startsWith(item);
-		});
+			const permKeys = await permService.userPermKeys(c, authInfo.user.userId);
 
-		if (userPermIndex === -1 && authInfo.user.email !== c.env.admin) {
-			throw new BizError(t('unauthorized'), 403);
+			const userPaths = permKeyToPaths(permKeys);
+
+			const userPermIndex = userPaths.findIndex(item => {
+				return path.startsWith(item);
+			});
+
+			if (userPermIndex === -1) {
+				throw new BizError(t('unauthorized'), 403);
+			}
+
 		}
 
 	}
