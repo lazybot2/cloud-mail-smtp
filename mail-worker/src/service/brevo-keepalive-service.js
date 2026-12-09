@@ -124,7 +124,7 @@ This email is sent automatically: the key has been idle for ${idleDays} days; us
 			try {
 				// 发件人优先用配置的强制发件箱（Brevo 要求发件域名已认证），否则用域名默认 noreply。
 				const sender = String(item.senderEmail || '').trim() || `noreply@${domain}`;
-				const config = smtpService.getConfig(settingRow, sender, 'brevoSmtpDomains');
+				const config = smtpService.getConfig(settingRow, sender, 'brevoSmtpDomains', domain);
 				if (!config) {
 					errors.push(`domain=${domain} host=${host} config unavailable`);
 					continue;
@@ -186,7 +186,7 @@ This email is sent automatically: the key has been idle for ${idleDays} days; us
 		idleDays = Math.min(MAX_IDLE_DAYS, Math.max(1, Math.floor(idleDays)));
 
 		const sender = String(item.senderEmail || '').trim() || `noreply@${rawDomain}`;
-		const config = smtpService.getConfig(settingRow, sender, 'brevoSmtpDomains');
+		const config = smtpService.getConfig(settingRow, sender, 'brevoSmtpDomains', rawDomain);
 		if (!config) {
 			throw new BizError('Brevo 配置不可用 / Brevo config unavailable', 500);
 		}

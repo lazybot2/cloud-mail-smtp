@@ -17,7 +17,9 @@ const smtpService = {
 
 	// 从系统设置中解析发件域名对应的 SMTP 配置；field 选择读取 smtpDomains（原 SMTP）或 brevoSmtpDomains（Brevo 专用）。
 	// 该域名未配置或未填写 host 时视为未启用。
-	getConfig(settingRow, accountEmail = '', field = 'smtpDomains') {
+	// lookupDomain：配置按「所选域名」归档，但开启强制发件箱后实际 From 可能是另一个域名的邮箱，
+	// 此时必须显式传入配置域名，否则会按 From 的域名查不到配置而误报「配置不可用」。
+	getConfig(settingRow, accountEmail = '', field = 'smtpDomains', lookupDomain = '') {
 		let domains = settingRow?.[field] || {};
 		if (typeof domains === 'string') {
 			try {
@@ -26,7 +28,9 @@ const smtpService = {
 				domains = {};
 			}
 		}
-		const domain = String(accountEmail).split('@').pop().toLowerCase();
+		const domain = lookupDomain
+			? String(lookupDomain).split('@').pop().trim().toLowerCase()
+			: String(accountEmail).split('@').pop().toLowerCase();
 		const item = domains[domain] || {};
 
 		const host = String(item.host || '').trim();
