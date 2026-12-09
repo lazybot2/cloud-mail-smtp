@@ -960,6 +960,33 @@ Authorization: &lt;secret&gt;</pre>
           <el-input v-if="brevoSmtp.forceSender" class="dialog-input" type="text"
                     :placeholder="t('smtpSenderEmail')" v-model="brevoSmtp.senderEmail"
                     @keyup.enter="saveBrevoSmtp"/>
+          <div class="force-path-style" style="margin-top: 6px">
+            <div class="force-path-style-left">
+              <span>{{ t('brevoKeepalive') }}</span>
+              <el-tooltip effect="dark" :content="$t('brevoKeepaliveDesc')">
+                <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+              </el-tooltip>
+            </div>
+            <el-switch :active-value="1" :inactive-value="0" v-model="brevoSmtp.keepalive"/>
+          </div>
+          <template v-if="brevoSmtp.keepalive">
+            <el-input class="dialog-input" type="number" :placeholder="t('brevoKeepaliveIdleDays')"
+                      v-model="brevoSmtp.keepaliveIdleDays" @keyup.enter="saveBrevoSmtp"/>
+            <div style="font-size: 12px; color: #909399; margin: -4px 0 8px 2px">{{ t('brevoKeepaliveIdleDaysHint') }}</div>
+          </template>
+          <el-input class="dialog-input" type="text" :placeholder="t('brevoKeepaliveTo')"
+                    v-model="brevoSmtp.keepaliveTo" @keyup.enter="sendBrevoKeepaliveManual"/>
+          <div class="force-path-style" style="margin-top: 4px">
+            <div class="force-path-style-left">
+              <span>{{ t('brevoKeepaliveManual') }}</span>
+              <el-tooltip effect="dark" :content="$t('brevoKeepaliveManualDesc')">
+                <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+              </el-tooltip>
+            </div>
+            <el-button type="primary" plain size="small" :loading="brevoKeepaliveSending"
+                       :disabled="!brevoSmtp.domain || !brevoSmtp.host || !String(brevoSmtp.keepaliveTo || '').trim()"
+                       @click="sendBrevoKeepaliveManual">{{ t('brevoKeepaliveSendBtn') }}</el-button>
+          </div>
           <div class="s3-button">
             <el-button :loading="clearBrevoSmtpLoading" @click="clearBrevoSmtp">{{ t('clear') }}</el-button>
             <el-button type="primary" :loading="settingLoading && !clearBrevoSmtpLoading" @click="saveBrevoSmtp">{{ t('save') }}</el-button>
@@ -1041,7 +1068,7 @@ Authorization: &lt;secret&gt;</pre>
 
 <script setup>
 import {computed, defineOptions, nextTick, reactive, ref} from "vue";
-import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
+import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet, sendBrevoKeepalive} from "@/request/setting.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -1138,6 +1165,7 @@ const isIcloudHost = computed(() => {
 })
 const brevoSmtpShow = ref(false)
 const clearBrevoSmtpLoading = ref(false)
+const brevoKeepaliveSending = ref(false)
 const brevoSmtp = reactive({
   domain: '',
   host: '',
@@ -1146,7 +1174,10 @@ const brevoSmtp = reactive({
   password: '',
   secure: 0,
   senderEmail: '',
-  forceSender: 0
+  forceSender: 0,
+  keepalive: 0,
+  keepaliveIdleDays: 60,
+  keepaliveTo: ''
 })
 const brevoSmtpDomainOptions = computed(() => {
   const domains = (setting.value?.domainList || []).map(item => String(item).replace(/^@/, ''))
@@ -1613,6 +1644,9 @@ function fillBrevoSmtpForm(domain) {
   brevoSmtp.secure = item.secure === undefined || item.secure === null ? 0 : (Number(item.secure) === 1 ? 1 : 0)
   brevoSmtp.senderEmail = item.senderEmail || ''
   brevoSmtp.forceSender = Number(item.forceSender) === 1 ? 1 : 0
+  brevoSmtp.keepalive = Number(item.keepalive) === 1 ? 1 : 0
+  brevoSmtp.keepaliveIdleDays = Number(item.keepaliveIdleDays) || 60
+  brevoSmtp.keepaliveTo = item.keepaliveTo || ''
 }
 
 function resetBrevoSmtpForm() {
@@ -1639,13 +1673,21 @@ function saveBrevoSmtp() {
     return
   }
 
+  if (Number(brevoSmtp.keepalive) === 1 && !String(brevoSmtp.keepaliveTo || '').trim()) {
+    ElMessage({message: t('brevoKeepaliveToRequired'), type: 'warning', plain: true})
+    return
+  }
+
   const item = {
     host: brevoSmtp.host.trim(),
     port: Number(brevoSmtp.port) || 587,
     username: brevoSmtp.username,
     secure: Number(brevoSmtp.secure) === 1 ? 1 : 0,
     senderEmail: brevoSmtp.senderEmail.trim(),
-    forceSender: Number(brevoSmtp.forceSender) === 1 ? 1 : 0
+    forceSender: Number(brevoSmtp.forceSender) === 1 ? 1 : 0,
+    keepalive: Number(brevoSmtp.keepalive) === 1 ? 1 : 0,
+    keepaliveIdleDays: Number(brevoSmtp.keepaliveIdleDays) || 60,
+    keepaliveTo: String(brevoSmtp.keepaliveTo || '').trim()
   }
   if (brevoSmtp.password) item.password = brevoSmtp.password
   editSetting({brevoSmtpDomains: {[brevoSmtp.domain]: item}})
@@ -1657,6 +1699,45 @@ function clearBrevoSmtp() {
   }
   clearBrevoSmtpLoading.value = true
   editSetting({brevoSmtpDomains: {[brevoSmtp.domain]: ''}})
+}
+
+// 手动发送保活邮件：先保存当前表单配置，再忽略空闲阈值立即发送一封，用于提前保活或测试配置。
+async function sendBrevoKeepaliveManual() {
+  if (!brevoSmtp.domain) {
+    ElMessage({message: t('smtpDomainRequired'), type: 'warning', plain: true})
+    return
+  }
+  if (!brevoSmtp.host) {
+    ElMessage({message: t('smtpHostRequired'), type: 'warning', plain: true})
+    return
+  }
+  if (!String(brevoSmtp.keepaliveTo || '').trim()) {
+    ElMessage({message: t('brevoKeepaliveToRequired'), type: 'warning', plain: true})
+    return
+  }
+  brevoKeepaliveSending.value = true
+  try {
+    const item = {
+      host: brevoSmtp.host.trim(),
+      port: Number(brevoSmtp.port) || 587,
+      username: brevoSmtp.username,
+      secure: Number(brevoSmtp.secure) === 1 ? 1 : 0,
+      senderEmail: brevoSmtp.senderEmail.trim(),
+      forceSender: Number(brevoSmtp.forceSender) === 1 ? 1 : 0,
+      keepalive: Number(brevoSmtp.keepalive) === 1 ? 1 : 0,
+      keepaliveIdleDays: Number(brevoSmtp.keepaliveIdleDays) || 60,
+      keepaliveTo: String(brevoSmtp.keepaliveTo || '').trim()
+    }
+    if (brevoSmtp.password) item.password = brevoSmtp.password
+    // 先保存，确保发送用的是最新配置（密码脱敏占位由后端 merge 沿用原值）。
+    await settingSet({brevoSmtpDomains: {[brevoSmtp.domain]: item}})
+    await sendBrevoKeepalive(brevoSmtp.domain)
+    ElMessage({message: t('brevoKeepaliveSendSuccess'), type: 'success', plain: true})
+  } catch (e) {
+    // 失败提示由 axios 拦截器统一展示后端 message，此处不再重复提示。
+  } finally {
+    brevoKeepaliveSending.value = false
+  }
 }
 
 function tgBotSave() {

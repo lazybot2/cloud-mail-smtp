@@ -23,3 +23,7 @@ export function deleteBackground() {
 export function setBlackList(params) {
     return http.put('/setting/setBlacklist', params)
 }
+
+export function sendBrevoKeepalive(domain) {
+    return http.post('/setting/sendBrevoKeepalive', {domain})
+}

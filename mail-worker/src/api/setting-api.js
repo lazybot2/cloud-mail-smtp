@@ -1,6 +1,7 @@
 import app from '../hono/hono';
 import result from '../model/result';
 import settingService from '../service/setting-service';
+import brevoKeepaliveService from '../service/brevo-keepalive-service';
 import userContext from "../security/user-context";
 
 app.put('/setting/set', async (c) => {
@@ -31,5 +32,12 @@ app.delete('/setting/deleteBackground', async (c) => {
 app.put('/setting/setBlacklist', async (c) => {
 	const setting = await settingService.setBlacklist(c, await c.req.json());
 	return c.json(result.ok(setting));
+})
+
+// 手动触发 Brevo Key 保活邮件：忽略空闲阈值立即发送，供设置页按钮测试/提前保活。
+app.post('/setting/sendBrevoKeepalive', async (c) => {
+	const { domain } = await c.req.json();
+	const res = await brevoKeepaliveService.triggerManual(c, domain);
+	return c.json(result.ok(res));
 })
 

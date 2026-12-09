@@ -160,7 +160,11 @@ const settingService = {
 				password,
 				secure: Number(item.secure) === 1 ? 1 : 0,
 				senderEmail: String(item.senderEmail || '').trim(),
-				forceSender: Number(item.forceSender) === 1 ? 1 : 0
+				forceSender: Number(item.forceSender) === 1 ? 1 : 0,
+				// Brevo Key 保活配置：仅 brevoSmtpDomains 使用；原 SMTP 域名保存这些字段无副作用。
+				keepalive: Number(item.keepalive) === 1 ? 1 : 0,
+				keepaliveIdleDays: Math.min(89, Math.max(1, Math.floor(Number(item.keepaliveIdleDays) || 60))),
+				keepaliveTo: String(item.keepaliveTo || '').trim()
 			};
 		});
 		return merged;

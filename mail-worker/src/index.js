@@ -6,6 +6,7 @@ import emailService from './service/email-service';
 import r2Service from './service/r2-service';
 import oauthService from './service/oauth-service';
 import analysisService from './service/analysis-service';
+import brevoKeepaliveService from './service/brevo-keepalive-service';
 import { handleWsUpgrade } from './websocket/connect';
 import proxyService from './service/proxy-service';
 export { MailHub } from './websocket/hub'; // Durable Object 必须从 Worker 入口导出
@@ -56,5 +57,12 @@ export default {
 		await emailService.autoClean({ env })
 		await analysisService.refreshEchartsCache({ env })
 		await oauthService.clearNoBindOathUser({ env })
+		// Brevo SMTP Key 保活：空闲超阈值的 Brevo 域名向指定邮箱发保活邮件。
+		// 独立 try/catch，保活失败不影响其它定时任务。
+		try {
+			await brevoKeepaliveService.check({ env })
+		} catch (e) {
+			console.warn('[scheduled] brevo keepalive check failed:', e?.message || String(e))
+		}
 	},
 };

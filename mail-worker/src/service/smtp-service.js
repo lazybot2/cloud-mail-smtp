@@ -79,6 +79,16 @@ const smtpService = {
 		return /brevo/i.test(String(host || ''));
 	},
 
+	// Brevo Key 的身份标识：Brevo 所有账号的 SMTP 主机都是 smtp-relay.brevo.com，
+	// 真正区分不同账号 / Key 的是 username（SMTP 登录名）。保活等按 Key 维度记录时
+	// 必须带上 username，否则同一主机下挂多个 Brevo 账号会互相覆盖时间戳。
+	// username 为空时退化为 host，兼容未配置认证的异常情况。
+	brevoKeyIdentity(host, username) {
+		const h = String(host || '').trim();
+		const u = String(username || '').trim();
+		return u ? `${h}:${u}` : h;
+	},
+
 	// 识别 SMTP 报错是否为额度/频率超限：返回 'quota'（配额耗尽）| 'burst'（瞬时频率）| null。
 	// 匹配 Brevo 及主流中继的常见文本：quota / rate limit / too many / message rate / 421。
 	classifyRateLimit(error) {

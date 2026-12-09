@@ -884,6 +884,17 @@ const emailService = {
 		}
 	},
 
+	// Brevo Key 每次发件成功后刷新最后使用时间（按 host+username 标识 Key），供保活任务判断空闲时长。
+	// KV 写入失败不影响发件结果。
+	async markBrevoKeyUsed(c, host, username) {
+		if (!smtpService.isBrevoHost(host)) return;
+		try {
+			await c.env.kv.put(kvConst.BREVO_LAST_USED + smtpService.brevoKeyIdentity(host, username), String(Date.now()));
+		} catch (error) {
+			// 忽略：保活时间戳写入失败不影响本次发件。
+		}
+	},
+
 	// quota 冷却到下个正点（Brevo 免费版日配额按天刷新，整点对齐足够接近），burst 固定 10 分钟。
 	// 若报错带 retryAfter（秒），优先使用。
 	brevoCooldownDeadline(limitType, error, now = Date.now()) {
@@ -941,6 +952,10 @@ const emailService = {
 					console.log(`[send-trace] smtp-send-start to=${receiveEmail.length} host=${config.host}:${config.port} brevo=${isBrevo}`);
 					messageId = await smtpService.send(config, { ...sendParams, receiveEmail });
 					console.log(`[send-trace] smtp-send-ok +${Date.now() - _s}ms`);
+					// Brevo 发件成功即视为 Key 被使用，刷新最后使用时间，重置 90 天过期计时。
+					if (isBrevo) {
+						await this.markBrevoKeyUsed(c, config.host, config.credentials?.username);
+					}
 					delivered = true;
 					break;
 				} catch (error) {
