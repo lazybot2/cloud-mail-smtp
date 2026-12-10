@@ -1,4 +1,5 @@
 import emailService from './email-service';
+import blacklistService from './blacklist-service';
 import { emailConst } from '../const/entity-const';
 import { notifyMailStatusWsFromContext } from '../websocket/notify';
 
@@ -96,6 +97,21 @@ const brevoService = {
 		const event = body.event;
 		const rawMessageId = body['message-id'] ?? body.messageId ?? body.message_id;
 		console.log(`[brevo-webhook] recv event=${event} message-id=${rawMessageId ?? '(none)'} email=${body.email ?? ''}`);
+
+		// 不可达事件写入本地黑名单（是否写入受 shouldBlock 开关判定）；失败不影响回执主流程。
+		if (await blacklistService.shouldBlock(c, event)) {
+			try {
+				await blacklistService.block(c, {
+					email: body.email,
+					reason: event,
+					source: 'brevo',
+					messageId: rawMessageId
+				});
+			} catch (e) {
+				console.warn(`[brevo-webhook] blacklist block failed: ${e.message}`);
+			}
+		}
+
 		const bare = String(rawMessageId ?? '').trim().replace(/^<|>$/g, '');
 
 		if (!bare) {

@@ -1,4 +1,5 @@
 import emailService from './email-service';
+import blacklistService from './blacklist-service';
 import { emailConst } from '../const/entity-const';
 import { notifyMailStatusWsFromContext } from '../websocket/notify';
 
@@ -71,6 +72,25 @@ const resendService = {
 		return ok;
 	},
 
+	// Resend 事件 → 黑名单原因；返回 null 表示不触发拉黑。
+	// suppressed：平台已拒收（平台 suppression）→ 始终拉黑；
+	// bounced：仅 hard_bounce 拉黑（soft/transient 为临时）；
+	// complained / failed：非地址无效，受 blocked 开关控制。
+	blacklistReason(type, data) {
+		switch (type) {
+			case 'email.suppressed':
+				return 'suppressed';
+			case 'email.complained':
+				return 'complained';
+			case 'email.failed':
+				return 'failed';
+			case 'email.bounced':
+				return data?.bounce?.type === 'hard_bounce' ? 'hard_bounce' : null;
+			default:
+				return null;
+		}
+	},
+
 	async webhooks(c, body) {
 
 		const { type, data } = body;
@@ -114,6 +134,27 @@ const resendService = {
 			// 避免把已送达/退信的记录重置回「已发送」。
 			console.log(`[resend-webhook] ignore type=${type} (does not affect send status)`);
 			return;
+		}
+
+		// 退信 / 拒收等不可达事件写入本地黑名单（受 shouldBlock 开关判定）；
+		// 失败不影响回执主流程，避免 Resend 因 500 熔断关闭 webhook。
+		const blReason = this.blacklistReason(type, data);
+		if (blReason) {
+			try {
+				if (await blacklistService.shouldBlock(c, blReason)) {
+					const recipients = Array.isArray(data.to) ? data.to : (data.to ? [data.to] : []);
+					for (const to of recipients) {
+						await blacklistService.block(c, {
+							email: to,
+							reason: blReason,
+							source: 'resend',
+							messageId: data.email_id
+						});
+					}
+				}
+			} catch (e) {
+				console.warn(`[resend-webhook] blacklist block failed: ${e.message}`);
+			}
 		}
 
 		const emailRow = await emailService.updateEmailStatus(c, params)

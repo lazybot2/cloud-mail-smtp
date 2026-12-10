@@ -51,7 +51,8 @@ export const emailConst = {
 		NOONE: 7,
 		FAILED: 8,
 		SUPPRESSED: 9,
-		OPENED: 10
+		OPENED: 10,
+		BLOCKED: 11
 	},
 	unread: {
 		UNREAD: 0,

@@ -35,7 +35,7 @@
           <Icon icon="fluent:settings-48-regular" width="20" height="20" />
           <span class="menu-name" style="margin-left: 16px">{{$t('settings')}}</span>
         </el-menu-item>
-        <div class="manage-title" v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query']">
+        <div class="manage-title" v-perm="['all-email:query','user:query','role:query','setting:query','analysis:query','reg-key:query','blacklist:query']">
           <div>{{$t('manage')}}</div>
         </div>
         <el-menu-item @click="router.push({name: 'analysis'})" index="analysis" v-perm="'analysis:query'"
@@ -62,6 +62,11 @@
                       :class="route.meta.name === 'reg-key' ? 'choose-item' : ''">
           <Icon icon="fluent:fingerprint-20-filled" width="22" height="22" />
           <span class="menu-name" style="margin-left: 15px">{{$t('inviteCode')}}</span>
+        </el-menu-item>
+        <el-menu-item @click="router.push({name: 'blacklist'})" index="blacklist" v-perm="'blacklist:query'"
+                      :class="route.meta.name === 'blacklist' ? 'choose-item' : ''">
+          <Icon icon="ion:ban-outline" width="21" height="21" />
+          <span class="menu-name" style="margin-left: 16px">{{$t('blacklist')}}</span>
         </el-menu-item>
         <el-menu-item @click="router.push({name: 'sys-setting'})" index="sys-setting" v-perm="'setting:query'"
                       :class="route.meta.name === 'sys-setting' ? 'choose-item' : ''">

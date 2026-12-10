@@ -234,6 +234,30 @@
               </div>
               <div class="setting-item">
                 <div>
+                  <span>{{ $t('blacklistIntercept') }}</span>
+                  <el-tooltip effect="dark" :content="$t('blacklistInterceptDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div>
+                  <el-switch @change="change" :before-change="beforeChange" :active-value="1" :inactive-value="0"
+                             v-model="setting.blacklistEnabled"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div>
+                  <span>{{ $t('blacklistBlockedAuto') }}</span>
+                  <el-tooltip effect="dark" :content="$t('blacklistBlockedAutoDesc')">
+                    <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+                  </el-tooltip>
+                </div>
+                <div>
+                  <el-switch @change="change" :before-change="beforeChange" :active-value="1" :inactive-value="0"
+                             v-model="setting.blacklistBlockedEnabled"/>
+                </div>
+              </div>
+              <div class="setting-item">
+                <div>
                   <span>{{ $t('autoClean') }}</span>
                   <el-tooltip effect="dark" :content="$t('autoCleanDesc')">
                     <Icon class="warning" icon="fe:warning" width="18" height="18"/>

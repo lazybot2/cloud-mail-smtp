@@ -6,6 +6,8 @@ const en = {
 	emptyAccountId: 'accountId cannot be empty',
 	notEmail: 'Invalid email',
 	emptyReceiveEmail: 'Recipient list cannot be empty',
+	allRecipientsBlocked: 'Recipients are blocked in the blacklist: {{emails}}',
+	locallyBlockedReason: 'Locally blocked: recipient is in the bounce blacklist, sending skipped',
 	notExistDomain: 'Email domain does not exist',
 	isDelAccount: 'This Email has been deleted',
 	isRegAccount: 'This Email is already registered',

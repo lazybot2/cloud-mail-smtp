@@ -71,6 +71,8 @@ export const setting = sqliteTable('setting', {
 	webhookRetry: integer('webhook_retry').default(0).notNull(),
 	webhookSecret: text('webhook_secret').default('').notNull(),
 	smtpDomains: text('smtp_domains').default('').notNull(),
-	brevoSmtpDomains: text('brevo_smtp_domains').default('').notNull()
+	brevoSmtpDomains: text('brevo_smtp_domains').default('').notNull(),
+	blacklistEnabled: integer('blacklist_enabled').default(1).notNull(),
+	blacklistBlockedEnabled: integer('blacklist_blocked_enabled').default(1).notNull()
 });
 export default setting

@@ -6,6 +6,8 @@ const zh = {
 	emptyAccountId: 'accountId不能为空',
 	notEmail: '非法邮箱',
 	emptyReceiveEmail: '收件人不能为空',
+	allRecipientsBlocked: '收件人在黑名单中已被拦截：{{emails}}',
+	locallyBlockedReason: '本地拦截：收件人在退信黑名单中，已跳过发送',
 	notExistDomain: '不存在的邮箱域名',
 	isDelAccount: '该邮箱已被注销',
 	isRegAccount: '该邮箱已被注册',

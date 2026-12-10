@@ -99,6 +99,16 @@ const routers = {
             menu: true
         }
     }],
+    'blacklist:query': [{
+        path: '/blacklist',
+        name: 'blacklist',
+        component: () => import('@/views/blacklist/index.vue'),
+        meta: {
+            title: 'blacklist',
+            name: 'blacklist',
+            menu: true
+        }
+    }],
     'all-email:query': [{
         path: '/all-mail',
         name: 'all-email',

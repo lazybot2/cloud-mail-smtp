@@ -261,6 +261,7 @@ const statusIconMap = {
   5: { icon: 'bi:send-arrow-up-fill', color: '#FBBD08', contentKey: 'delayed' },
   6: { icon: 'mdi:email-lock', color: '#909399', contentKey: 'saving' },
   7: { icon: 'ic:round-mark-email-read', color: '#FBBD08', contentKey: 'noRecipient' },
+  11: { icon: 'ion:ban', color: '#E6A23C', contentKey: 'locallyBlocked' },
 }
 
 const props = defineProps({

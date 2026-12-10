@@ -45,6 +45,7 @@
             <el-alert v-if="email.status === 8" :closable="false" :title="toMessage(email.message) || $t('failed')" class="email-msg" type="error" show-icon />
             <el-alert v-if="email.status === 9" :closable="false" :title="email.message || $t('suppressed')" class="email-msg" type="warning" show-icon />
             <el-alert v-if="email.status === 10" :closable="false" :title="$t('opened')" class="email-msg" type="success" show-icon />
+            <el-alert v-if="email.status === 11" :closable="false" :title="email.message || $t('locallyBlocked')" class="email-msg" type="warning" show-icon />
           </div>
           <el-scrollbar class="htm-scrollbar" :class="!email.attList?.length ? 'bottom-distance' : ''">
             <ShadowHtml class="shadow-html" :html="formatImage(email.content)" v-if="email.content" />

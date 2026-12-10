@@ -13,6 +13,7 @@ import { Resend } from 'resend';
 import attService from './att-service';
 import { parseHTML } from 'linkedom';
 import userService from './user-service';
+import blacklistService from './blacklist-service';
 import roleService from './role-service';
 import user from '../entity/user';
 import starService from './star-service';
@@ -478,7 +479,35 @@ const emailService = {
 		ccEmail = this.normalizeAddressList(ccEmail);
 		bccEmail = this.normalizeAddressList(bccEmail);
 
-		if (receiveEmail.length === 0) {
+		// 发送前过滤本地黑名单：被 webhook 判定为不可达的收件人不再发送，
+		// 并把被拦截的地址一并返回给调用方提示。master 开关关闭时不拦截。
+		const blockedRecipients = [];
+		if (await blacklistService.isInterceptionEnabled(c)) {
+			const blacklisted = await blacklistService.blockedEmails(c, [
+				...receiveEmail,
+				...ccEmail,
+				...bccEmail
+			]);
+			if (blacklisted.size > 0) {
+				const filterOutBlacklisted = (list) => list.filter(addr => {
+					if (blacklisted.has(addr.toLowerCase())) {
+						blockedRecipients.push(addr);
+						return false;
+					}
+					return true;
+				});
+				receiveEmail = filterOutBlacklisted(receiveEmail);
+				ccEmail = filterOutBlacklisted(ccEmail);
+				bccEmail = filterOutBlacklisted(bccEmail);
+			}
+		}
+
+		// 全部收件人均命中黑名单：不再直接拒发，而是在后面存一条「本地拦截」发件记录并返回，更直观。
+		const allRecipientsBlocked = blockedRecipients.length > 0
+			&& receiveEmail.length === 0 && ccEmail.length === 0 && bccEmail.length === 0;
+
+		// 未指定收件人（且并非被黑名单全部拦截）→ 不允许发送。
+		if (!allRecipientsBlocked && receiveEmail.length === 0) {
 			throw new BizError(t('emptyReceiveEmail'));
 		}
 
@@ -640,6 +669,19 @@ const emailService = {
 			}
 		};
 
+		// 被本地黑名单拦截的收件人：存一条「本地拦截」发件记录，直观展示在已发送里；
+		// 不计发信配额、不经发信渠道。
+		const blockedEmailResults = [];
+		if (blockedRecipients.length > 0) {
+			blockedEmailResults.push(await this.saveBlockedEmail(c, { ...context.saveParams, receiveEmail: blockedRecipients }));
+		}
+
+		// 全部收件人都被拦截：仅返回本地拦截记录，不进入发信流程。
+		if (allRecipientsBlocked) {
+			if (!separate) return { emails: blockedEmailResults, blockedRecipients };
+			return { emails: blockedEmailResults, failedRecipients: [], blockedRecipients, error: '' };
+		}
+
 		// 全部站内收件人走本地投递；存在站外收件人时优先 CF，其次 Resend（额度用尽自动降级），
 		// 再走 Brevo 专用 SMTP → 原 SMTP 候选链（Brevo 超限/失败自动回退原 SMTP）。
 		let deliveries;
@@ -658,7 +700,7 @@ const emailService = {
 			deliveries = this.sendSmtp(c, context);
 		}
 
-		const emailResults = [];
+		const emailResults = [...blockedEmailResults];
 		let sendError = '';
 
 		// 渠道每完成一组发送并保存记录后返回结果，后续发送失败仍保留已完成部分。
@@ -675,7 +717,7 @@ const emailService = {
 
 		if (!separate) {
 			if (sendError) throw new BizError(sendError);
-			return emailResults;
+			return { emails: emailResults, blockedRecipients };
 		}
 
 		// 分开发送只返回尚未完成的收件人，供前端保留并重试。
@@ -685,6 +727,7 @@ const emailService = {
 		return {
 			emails: emailResults,
 			failedRecipients: sendParams.receiveEmail.filter(address => !sentRecipients.includes(address)),
+			blockedRecipients,
 			error: sendError
 		};
 	},
@@ -1058,6 +1101,41 @@ const emailService = {
 			await c.env.kv.put(kvConst.SEND_DAY_COUNT + dateStr, JSON.stringify(daySendTotal), { expirationTtl: 60 * 60 * 24 });
 		}
 
+		return emailResult;
+	},
+
+	// 本地拦截记录：被退信黑名单拦下的收件人存一条发件记录（状态=本地拦截），
+	// 仅用于直观展示，不计发信配额、不经发信渠道。
+	async saveBlockedEmail(c, params) {
+		const {
+			accountId, userId, name, subject, text, html, sendEmail, receiveEmail,
+			ccEmail = [], bccEmail = [], messageId, sendType, r2Domain, attachments
+		} = params;
+		const imageDataList = (params.imageDataList || []).map(item => ({
+			...item, contentId: `<${item.contentId.replace(/^<|>$/g, '')}>`
+		}));
+		const emailData = {
+			sendEmail, name, subject, text, accountId, userId,
+			content: this.imgReplace(html, imageDataList, r2Domain),
+			status: emailConst.status.BLOCKED,
+			type: emailConst.type.SEND,
+			message: t('locallyBlockedReason'),
+			recipient: JSON.stringify(receiveEmail.map(address => ({ address, name: '' }))),
+			cc: JSON.stringify(ccEmail.map(address => ({ address, name: '' }))),
+			bcc: JSON.stringify(bccEmail.map(address => ({ address, name: '' })))
+		};
+		if (sendType === 'reply') {
+			emailData.inReplyTo = messageId;
+			emailData.relation = messageId;
+		}
+		const emailResult = await orm(c).insert(email).values(emailData).returning().get();
+		if (imageDataList.length > 0) {
+			await attService.saveArticleAtt(c, imageDataList, userId, accountId, emailResult.emailId);
+		}
+		if (attachments?.length > 0) {
+			await attService.saveSendAtt(c, attachments, userId, accountId, emailResult.emailId);
+		}
+		emailResult.attList = await attService.selectByEmailIds(c, [emailResult.emailId]);
 		return emailResult;
 	},
 

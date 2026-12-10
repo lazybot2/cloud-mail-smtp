@@ -530,12 +530,26 @@ async function sendEmail() {
       return
     }
 
-    ElNotification({
-      title: t('sendSuccessMsg'),
-      type: "success",
-      message: h('span', {style: 'color: teal'}, email.subject),
-      position: 'bottom-right'
-    })
+    // 部分收件人命中本地黑名单被自动跳过，提示用户。
+    if (result.blockedRecipients?.length) {
+      ElNotification({
+        title: t('blockedRecipientsTitle'),
+        type: 'warning',
+        message: h('span', {}, t('blockedRecipientsMsg') + result.blockedRecipients.join(', ')),
+        position: 'bottom-right'
+      })
+    }
+
+    // 全部被本地拦截时没有实际发出的邮件，不弹“发送成功”，避免误导（拦截记录已在已发送列表展示）。
+    const sentEmails = emailList.filter(item => item.status !== 11)
+    if (sentEmails.length > 0) {
+      ElNotification({
+        title: t('sendSuccessMsg'),
+        type: "success",
+        message: h('span', {style: 'color: teal'}, sentEmails[0].subject),
+        position: 'bottom-right'
+      })
+    }
 
     if (form.draftId) {
       form.subject = ''

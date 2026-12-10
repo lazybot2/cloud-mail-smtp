@@ -26,6 +26,8 @@ const dbInit = {
 		await this.v3_6DB(c);
 		await this.v3_8DB(c);
 		await this.v3_9DB(c);
+		await this.v3_10DB(c);
+		await this.v3_11DB(c);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
@@ -45,6 +47,43 @@ const dbInit = {
 		try {
 			await c.env.db.batch([
 				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN brevo_smtp_domains TEXT NOT NULL DEFAULT ''`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 退信黑名单表：由 webhook 反馈自动写入，发送前用于拦截不可达收件人。
+	async v3_10DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`
+					CREATE TABLE IF NOT EXISTS blacklist (
+						id INTEGER PRIMARY KEY AUTOINCREMENT,
+						email TEXT NOT NULL UNIQUE,
+						reason TEXT,
+						source TEXT NOT NULL DEFAULT 'brevo',
+						last_message_id TEXT,
+						count INTEGER NOT NULL DEFAULT 1,
+						first_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+						last_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+						update_time TEXT,
+						create_time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+					)
+				`),
+				c.env.db.prepare(`CREATE INDEX IF NOT EXISTS idx_blacklist_last_time ON blacklist(last_time)`)
+			]);
+		} catch (e) {
+			console.warn(`sql skip:${e.message}`);
+		}
+	},
+
+	// 退信黑名单开关：master 拦截开关 + 平台拦截事件是否自动拉黑。
+	async v3_11DB(c) {
+		try {
+			await c.env.db.batch([
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN blacklist_enabled INTEGER NOT NULL DEFAULT 1`),
+				c.env.db.prepare(`ALTER TABLE setting ADD COLUMN blacklist_blocked_enabled INTEGER NOT NULL DEFAULT 1`)
 			]);
 		} catch (e) {
 			console.warn(`sql skip:${e.message}`);
@@ -532,7 +571,9 @@ const dbInit = {
 					(33, '注册密钥', NULL, 0, 1, 5.1),
 					(34, '密钥查看', 'reg-key:query', 33, 2, 0),
 					(35, '密钥添加', 'reg-key:add', 33, 2, 1),
-					(36, '密钥删除', 'reg-key:delete', 33, 2, 2)
+					(36, '密钥删除', 'reg-key:delete', 33, 2, 2),
+					(37, '黑名单查看', 'blacklist:query', 27, 2, 10),
+					(38, '黑名单删除', 'blacklist:delete', 27, 2, 11)
 				`),
 				// 先写入默认权限，再创建首个角色。两条语句共用同一个批次。
 				c.env.db.prepare(`

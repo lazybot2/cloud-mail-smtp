@@ -75,6 +75,8 @@ const settingService = {
 		}
 		setting.brevoSmtpDomains ??= {};
 		setting.autoRefresh = Number(setting.autoRefresh) === 1 ? 1 : 2; // 1 关闭，2 开启
+		setting.blacklistEnabled = Number(setting.blacklistEnabled) === 0 ? 0 : 1;
+		setting.blacklistBlockedEnabled = Number(setting.blacklistBlockedEnabled) === 0 ? 0 : 1;
 
 		c.set?.('setting', setting);
 		return setting;
