@@ -7,7 +7,8 @@ const KvConst = {
 	BREVO_COOLDOWN: 'brevo_cooldown:',
 	BREVO_LAST_USED: 'brevo_last_used:',
 	ANALYSIS_ECHARTS: 'analysis_echarts:',
-	PUBLIC_KEY: "public_key:"
+	PUBLIC_KEY: "public_key:",
+	SEND_DEDUP: 'send_dedup:'
 }
 
 export default KvConst;
